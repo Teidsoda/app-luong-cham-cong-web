@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795859312773,
+      "tag": "0000_glamorous_warhawk",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795862354295,
+      "tag": "0001_married_onslaught",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795864148723,
+      "tag": "0002_lat3-payroll",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795865767385,
+      "tag": "0003_lat4-tet",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796444655297,
+      "tag": "0004_simple_wonder_man",
+      "breakpoints": true
+    }
+  ]
+}
