@@ -3,22 +3,25 @@ import { useCallback, useEffect, useState } from "react";
 import { formatVnd, currentMonth } from "@/lib/labels";
 
 interface SlipLines {
-  congChinh: number; tienPhep: number; tienLeKhongDiLam: number;
-  congThemChuNhat: number; congThemLe: number; luongChinh: number;
-  tangCa: number; choViec: number; trucDem: number;
-  allowances: { code: string; name: string; monthlyAmount: number; amount: number }[];
-  phuCapTong: number; thuong: number; tongThuNhap: number;
+  luongCong: number;
+  phuCapChiuThue: number; phuCapKhongThue: number;
+  allowances: { code: string; name: string; monthlyAmount: number; group: string }[];
+  tienTangCa: number; tangCaMienThue: number;
+  choViec: number; trucDem: number; thuong: number; tongThuNhap: number;
+  insured: boolean;
   bhxhNld: number; bhytNld: number; bhtnNld: number; baoHiemNld: number;
-  bhxhCty: number; bhytCty: number; bhtnCty: number; baoHiemCty: number;
+  bhxhCty: number; bhytCty: number; bhtnCty: number; congDoanCty: number; baoHiemCty: number;
+  tongChiPhiCongTy: number;
+  thuNhapChiuThue: number; thuNhapTinhThue: number;
   thueTncn: number; tamUngNoDauKy: number; tamUngKyNay: number; tamUngApDung: number;
   khauTruKhac: number; thucLanh: number; tamUngNoCuoiKy: number;
 }
 interface Slip {
   employeeId: string; code: string; fullName: string; payType: string; laborType: string;
   inputs: {
-    W: number; S: number; H: number; P: number; U: number;
+    lv: number; P: number; kl: number; L: number;
     monthlySalary: number | null; dailyRate: number | null; insuranceBase: number | null;
-    dependentsCount: number; otNormal: number; otSunday: number; otHoliday: number;
+    dependentsCount: number; otHours: number;
     waitingDays: number; nightHours: number;
   };
   lines: SlipLines;
@@ -136,7 +139,7 @@ export default function PayrollClient({ isAdmin, viewOnly }: { isAdmin: boolean;
             <table style={{ borderCollapse: "collapse", width: "100%" }}>
               <thead><tr>
                 <th style={{ textAlign: "left" }}>Nhân viên</th><th style={{ textAlign: "left" }}>Hình thức</th>
-                <th style={{ textAlign: "right" }}>Lương chính</th><th style={{ textAlign: "right" }}>Tăng ca</th>
+                <th style={{ textAlign: "right" }}>Lương công</th><th style={{ textAlign: "right" }}>Tăng ca</th>
                 <th style={{ textAlign: "right" }}>Phụ cấp</th><th style={{ textAlign: "right" }}>Thưởng</th>
                 <th style={{ textAlign: "right" }}>Bảo hiểm</th><th style={{ textAlign: "right" }}>Thuế</th>
                 <th style={{ textAlign: "right" }}>Tạm ứng</th><th style={{ textAlign: "right" }}>Thực lãnh</th>
@@ -147,9 +150,9 @@ export default function PayrollClient({ isAdmin, viewOnly }: { isAdmin: boolean;
                   <tr key={s.employeeId} style={{ borderTop: "1px solid var(--color-border)" }}>
                     <td>{s.code} · {s.fullName}</td>
                     <td>{s.payType === "cong_nhat" ? "Công nhật" : "Lương tháng"}</td>
-                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.luongChinh)}</td>
-                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tangCa)}</td>
-                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.phuCapTong)}</td>
+                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.luongCong)}</td>
+                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tienTangCa)}</td>
+                    <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.phuCapChiuThue + s.lines.phuCapKhongThue)}</td>
                     <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.thuong)}</td>
                     <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.baoHiemNld)}</td>
                     <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.thueTncn)}</td>
@@ -194,22 +197,18 @@ export default function PayrollClient({ isAdmin, viewOnly }: { isAdmin: boolean;
             <h2 style={{ marginTop: 0 }}>Phiếu tính lương — {detail.code} · {detail.fullName}</h2>
             <p style={{ color: "var(--color-muted)" }}>
               Kỳ {month} · {detail.payType === "cong_nhat" ? `Công nhật — đơn giá ngày ${formatVnd(detail.inputs.dailyRate)}` : `Lương tháng ${formatVnd(detail.inputs.monthlySalary)}`}
-              {" "}· Công: thường {detail.inputs.W} · chủ nhật {detail.inputs.S} · lễ {detail.inputs.H} · phép {detail.inputs.P} · không lương {detail.inputs.U}
-              {" "}· Tăng ca: {detail.inputs.otNormal}h thường / {detail.inputs.otSunday}h CN / {detail.inputs.otHoliday}h lễ
+              {" "}· Công: đi làm {detail.inputs.lv} · phép {detail.inputs.P} · lễ hưởng lương {detail.inputs.L} · không lương {detail.inputs.kl} · hưởng lương {detail.inputs.lv + detail.inputs.P + detail.inputs.L}
+              {" "}· Tăng ca: {detail.inputs.otHours} giờ (một hệ số chung)
               {" "}· Chờ việc {detail.inputs.waitingDays} ngày · Trực đêm {detail.inputs.nightHours} giờ · Người phụ thuộc: {detail.inputs.dependentsCount}
             </p>
             <table style={{ borderCollapse: "collapse", width: "100%" }}>
               <tbody>
-                <Row label="Lương chính" value={detail.lines.congChinh} />
-                {detail.lines.tienPhep > 0 && <Row label="Tiền ngày phép (có lương)" value={detail.lines.tienPhep} />}
-                {detail.lines.tienLeKhongDiLam > 0 && <Row label="Tiền ngày lễ không đi làm" value={detail.lines.tienLeKhongDiLam} />}
-                {detail.lines.congThemChuNhat > 0 && <Row label="Cộng thêm làm chủ nhật" value={detail.lines.congThemChuNhat} />}
-                {detail.lines.congThemLe > 0 && <Row label="Cộng thêm làm ngày lễ" value={detail.lines.congThemLe} />}
-                <Row label="Tăng ca" value={detail.lines.tangCa} />
+                <Row label="Lương theo ngày công" value={detail.lines.luongCong} />
+                <Row label="Tăng ca" value={detail.lines.tienTangCa} />
                 <Row label="Chờ việc (50%)" value={detail.lines.choViec} />
                 <Row label="Trực đêm" value={detail.lines.trucDem} />
                 {detail.lines.allowances.map((a) => (
-                  <Row key={a.code} label={`Phụ cấp ${a.name} (tháng ${formatVnd(a.monthlyAmount)})`} value={a.amount} />
+                  <Row key={a.code} label={`Phụ cấp ${a.name} (tháng ${formatVnd(a.monthlyAmount)}${a.group === "khong_thue" ? " · không chịu thuế" : ""})`} value={a.monthlyAmount} />
                 ))}
                 <Row label="Thưởng trong kỳ" value={detail.lines.thuong} />
                 <Row label="TỔNG THU NHẬP" value={detail.lines.tongThuNhap} bold />
@@ -219,7 +218,8 @@ export default function PayrollClient({ isAdmin, viewOnly }: { isAdmin: boolean;
                 {detail.lines.khauTruKhac > 0 && <Row label="Khấu trừ khác" value={-detail.lines.khauTruKhac} />}
                 <Row label="THỰC LÃNH" value={detail.lines.thucLanh} bold />
                 {detail.lines.tamUngNoCuoiKy > 0 && <Row label="Tạm ứng còn nợ — chuyển trừ kỳ sau" value={detail.lines.tamUngNoCuoiKy} />}
-                <Row label="Bảo hiểm công ty đóng (không trừ lương — để biết chi phí)" value={detail.lines.baoHiemCty} muted />
+                <Row label="Bảo hiểm công ty đóng + công đoàn (không trừ lương — chi phí công ty)" value={detail.lines.baoHiemCty + detail.lines.congDoanCty} muted />
+                <Row label="Tổng chi phí công ty cho người này" value={detail.lines.tongChiPhiCongTy} muted />
               </tbody>
             </table>
             <p style={{ textAlign: "right" }}><button onClick={() => setDetail(null)}>Đóng</button></p>

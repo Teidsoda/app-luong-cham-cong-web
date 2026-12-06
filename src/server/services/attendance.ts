@@ -6,7 +6,7 @@ import {
 } from "@/lib/db/schema";
 import { ApiError } from "@/lib/errors";
 import { writeAudit, type Actor } from "@/lib/audit";
-import { getParamsAt } from "@/server/services/regime";
+import { getCalcSettings } from "@/server/services/calc-settings";
 
 // ---------- Tien ich lich ----------
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -20,9 +20,10 @@ export function daysOfMonth(month: string): string[] {
 export const isSunday = (dayISO: string) => new Date(`${dayISO}T00:00:00Z`).getUTCDay() === 0;
 
 export type DayKind = "le" | "chu_nhat" | "thuong";
-export function dayKind(dayISO: string, holidaySet: Set<string>): DayKind {
+/** restDow: ngay nghi tuan tu Cai dat (0 = Chu nhat, mac dinh). */
+export function dayKind(dayISO: string, holidaySet: Set<string>, restDow = 0): DayKind {
   if (holidaySet.has(dayISO)) return "le";
-  if (isSunday(dayISO)) return "chu_nhat";
+  if (new Date(`${dayISO}T00:00:00Z`).getUTCDay() === restDow) return "chu_nhat";
   return "thuong";
 }
 
@@ -68,8 +69,8 @@ type EmpRow = typeof employees.$inferSelect;
 
 /** Han muc phep cua 1 nguoi trong 1 nam: tham so Che do, vao lam giua nam tinh ti le moi thang lam viec = 1 ngay (thang vao lam tinh tron). */
 export async function leaveQuotaOfYear(db: DB, emp: EmpRow, year: number): Promise<number> {
-  const params = await getParamsAt(db, `${year}-12`);
-  const base = params.find((p) => p.paramKey === "annual_leave_days")?.valueNum ?? 12;
+  const settings = await getCalcSettings(db);
+  const base = settings.annualLeaveDays;
   const start = emp.startDate > `${year}-01-01` ? emp.startDate : `${year}-01-01`;
   const end = emp.endDate && emp.endDate < `${year}-12-31` ? emp.endDate : `${year}-12-31`;
   if (end < start) return 0;
@@ -89,19 +90,39 @@ export interface LeaveAllocation {
 /** Ngay 0 trong nam an vao han muc phep THEO THU TU THOI GIAN, cong don tu dau nam. */
 export async function computeLeaveAllocation(db: DB, emp: EmpRow, year: number): Promise<LeaveAllocation> {
   const quota = await leaveQuotaOfYear(db, emp, year);
+  const holidaySet = await holidaySetOfYear(db, year);
+  const settings = await getCalcSettings(db);
   const rows = await db.select().from(attendanceEntries)
     .where(and(eq(attendanceEntries.employeeId, emp.id)))
     .orderBy(asc(attendanceEntries.day));
   const byMonth: Record<string, LeaveMonth> = {};
-  let left = quota;
   let totalPaid = 0;
   let totalUnpaid = 0;
+  // Delta DK-1-D1 (phan quyet QC QC-PHAN-QUYET-GOI-DK1): nguoi VAO LAM GIUA NAM —
+  // han muc phep CONG DON theo thoi gian: tai bat ky thang nao, tong ngay phep da
+  // cap tu dau nam khong vuot han muc da cong don toi thang do (moi thang lam viec
+  // = 1/12 han muc nam; thang vao lam tinh tron 1 thang). Nguoi da lam tu truoc
+  // ngay 01/01 cua nam thi dung han muc ca nam ngay tu dau nam.
+  const joinedMidYear = emp.startDate > `${year}-01-01`;
+  const joinMonthIdx = joinedMidYear
+    ? Number(emp.startDate.slice(0, 4)) * 12 + Number(emp.startDate.slice(5, 7))
+    : 0;
+  const accruedThrough = (monthStr: string): number => {
+    if (!joinedMidYear) return quota;
+    const idx = Number(monthStr.slice(0, 4)) * 12 + Number(monthStr.slice(5, 7));
+    const elapsed = idx - joinMonthIdx + 1;
+    if (elapsed <= 0) return 0;
+    return Math.min(quota, Math.floor((elapsed * settings.annualLeaveDays) / 12));
+  };
   for (const r of rows) {
     if (!r.day.startsWith(`${year}-`) || r.workValue !== 0) continue;
+    // Thay doi so 3: ngay 0 roi vao NGAY LE (da la ngay huong luong L) hoac NGAY
+    // NGHI TUAN khong phai ngay vang lam viec — khong an vao han muc phep.
+    if (dayKind(r.day, holidaySet, settings.weeklyRestDay) !== "thuong") continue;
     const m = monthOf(r.day);
     byMonth[m] ??= { zeroDays: 0, paidLeaveDays: 0, unpaidDays: 0 };
     byMonth[m].zeroDays += 1;
-    if (left >= 1) { left -= 1; byMonth[m].paidLeaveDays += 1; totalPaid += 1; }
+    if (totalPaid < accruedThrough(m)) { byMonth[m].paidLeaveDays += 1; totalPaid += 1; }
     else { byMonth[m].unpaidDays += 1; totalUnpaid += 1; }
   }
   return { quota, byMonth, totalPaid, totalUnpaid };
@@ -129,14 +150,14 @@ function inEmployment(emp: EmpRow, dayISO: string): boolean {
 
 export function summarizeEntries(
   emp: EmpRow, month: string, entries: typeof attendanceEntries.$inferSelect[],
-  holidaySet: Set<string>, leave: LeaveMonth | undefined,
+  holidaySet: Set<string>, leave: LeaveMonth | undefined, restDow = 0,
 ): MonthSummary {
   const byDay = new Map(entries.map((e) => [e.day, e]));
   let totalWork = 0, sundayWork = 0, holidayWork = 0, zeroDays = 0;
   let otNormal = 0, otSunday = 0, otHoliday = 0, waitingDays = 0, nightHours = 0, unmarked = 0;
   let holidaysInMonth = 0;
   for (const day of daysOfMonth(month)) {
-    const kind = dayKind(day, holidaySet);
+    const kind = dayKind(day, holidaySet, restDow);
     if (kind === "le") holidaysInMonth += 1;
     if (!inEmployment(emp, day)) continue;
     const e = byDay.get(day);
@@ -172,6 +193,7 @@ export async function listActiveEmployeesInMonth(db: DB, month: string): Promise
 export async function getAttendanceMonth(db: DB, month: string) {
   const year = Number(month.slice(0, 4));
   const holidaySet = await holidaySetOfYear(db, year);
+  const restDow = (await getCalcSettings(db)).weeklyRestDay;
   const emps = await listActiveEmployeesInMonth(db, month);
   const entries = await db.select().from(attendanceEntries).where(eq(attendanceEntries.month, month));
   const byEmp = new Map<string, typeof attendanceEntries.$inferSelect[]>();
@@ -189,10 +211,10 @@ export async function getAttendanceMonth(db: DB, month: string) {
       entries: Object.fromEntries(empEntries.map((e) => [e.day, {
         workValue: e.workValue, otHours: e.otHours, waitingDays: e.waitingDays, nightHours: e.nightHours,
       }])),
-      summary: summarizeEntries(emp, month, empEntries, holidaySet, alloc.byMonth[month]),
+      summary: summarizeEntries(emp, month, empEntries, holidaySet, alloc.byMonth[month], restDow),
     });
   }
-  const days = daysOfMonth(month).map((day) => ({ day, kind: dayKind(day, holidaySet) }));
+  const days = daysOfMonth(month).map((day) => ({ day, kind: dayKind(day, holidaySet, restDow) }));
   const state = await getMonthState(db, month);
   const imports = await db.select().from(attendanceImports)
     .where(eq(attendanceImports.month, month)).orderBy(desc(attendanceImports.createdAt));
@@ -278,19 +300,22 @@ export async function setAttendanceCell(db: DB, actor: Actor, input: {
   return { ok: true };
 }
 
-/** Cham du cong ca thang: dien 1 vao o ngay thuong (khong le, khong chu nhat) dang trong, trong khoang lam viec. Khong de len o da co gia tri. */
+/** Cham du cong ca thang: dien 1 vao o ngay thuong (khong le, khong chu nhat) dang trong, trong khoang lam viec, khong dien ngay chua toi. Khong de len o da co gia tri. */
 export async function fillFullMonth(db: DB, actor: Actor, input: { month: string; employeeId?: string }) {
   assertWritable(actor);
   await assertMonthUnlocked(db, input.month);
   const year = Number(input.month.slice(0, 4));
   const holidaySet = await holidaySetOfYear(db, year);
+  const restDow = (await getCalcSettings(db)).weeklyRestDay;
   const emps = (await listActiveEmployeesInMonth(db, input.month))
     .filter((e) => !input.employeeId || e.id === input.employeeId);
+  const today = new Date().toISOString().slice(0, 10);
   let count = 0;
   for (const emp of emps) {
     for (const day of daysOfMonth(input.month)) {
+      if (day > today) continue; // ngay chua toi — khong dien truoc (nhu ban mau)
       if (!inEmployment(emp, day)) continue;
-      if (dayKind(day, holidaySet) !== "thuong") continue;
+      if (dayKind(day, holidaySet, restDow) !== "thuong") continue;
       const [existing] = await db.select().from(attendanceEntries)
         .where(and(eq(attendanceEntries.employeeId, emp.id), eq(attendanceEntries.day, day))).limit(1);
       if (existing && existing.workValue !== null && existing.workValue !== undefined) continue;
@@ -301,6 +326,26 @@ export async function fillFullMonth(db: DB, actor: Actor, input: { month: string
   await writeAudit(db, actor, "ATTENDANCE_FILL", "attendance_month", null,
     `Chấm đủ công tháng ${input.month}`, { month: input.month, employeeId: input.employeeId ?? null, count });
   return { filled: count };
+}
+
+/**
+ * Xoa cong ca thang (nut "Xoa thang" nhu ban mau): xoa o NC + gio TC cua thang.
+ * Cho viec / truc dem la so dem nhap tay rieng cua DNME — GIU NGUYEN.
+ */
+export async function clearMonth(db: DB, actor: Actor, input: { month: string; employeeId?: string }) {
+  assertWritable(actor);
+  await assertMonthUnlocked(db, input.month);
+  const rows = await db.select().from(attendanceEntries).where(eq(attendanceEntries.month, input.month));
+  let count = 0;
+  for (const r of rows) {
+    if (input.employeeId && r.employeeId !== input.employeeId) continue;
+    if (r.workValue === null && r.otHours === 0) continue;
+    await upsertEntry(db, r.employeeId, r.day, { workValue: null, otHours: 0 });
+    count += 1;
+  }
+  await writeAudit(db, actor, "ATTENDANCE_CLEAR", "attendance_month", null,
+    `Xóa công tháng ${input.month}`, { month: input.month, employeeId: input.employeeId ?? null, count });
+  return { cleared: count };
 }
 
 /** Chep cong (NC + gio TC) cua ngay truoc sang ngay chi dinh, cho ca danh sach. */

@@ -1,6 +1,8 @@
 /* GÓI THEME MẪU 2 (QC sở hữu) — Dashboard đã chuyển sang class của gói theme,
    làm MẪU cho Thi công chuyển các màn còn lại. Nội dung, số liệu và liên kết
-   giữ nguyên bản hiện tại; chỉ trình bày đổi (thẻ KPI + thẻ cảnh báo + mục). */
+   giữ nguyên bản hiện tại; chỉ trình bày đổi. Thứ tự theo SPEC-KHUNG-TINH-MOI
+   Mục 6 (Thay đổi số 3): thẻ KPI + biểu đồ xu hướng chi phí làm mặt chính,
+   khối cảnh báo + hoạt động gần đây ở dưới. */
 import Link from "next/link";
 import { ensureDbReady, getDb } from "@/lib/db";
 import { formatVnd } from "@/lib/labels";
@@ -70,6 +72,11 @@ export default async function Home() {
         )}
       </div>
 
+      <div className="section">
+        <h2>Tổng chi phí nhân sự — 12 tháng gần nhất (kỳ đã chốt)</h2>
+        <CostChart points={d.chart.map((c) => ({ month: c.month, totalCost: c.totalCost }))} />
+      </div>
+
       {d.warnings.length > 0 && (
         <div className="card card-warn section">
           <h2 style={{ marginTop: 0 }}>Việc cần làm / cảnh báo</h2>
@@ -82,11 +89,6 @@ export default async function Home() {
           </ul>
         </div>
       )}
-
-      <div className="section">
-        <h2>Tổng chi phí nhân sự — 12 tháng gần nhất (kỳ đã chốt)</h2>
-        <CostChart points={d.chart.map((c) => ({ month: c.month, totalCost: c.totalCost }))} />
-      </div>
 
       <div className="card section">
         <h2 style={{ marginTop: 0 }}>Hoạt động gần đây</h2>

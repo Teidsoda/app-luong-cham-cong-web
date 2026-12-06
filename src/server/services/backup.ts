@@ -21,7 +21,7 @@ export async function listBackupRecords(db: DB) {
 // ---------------------------------------------------------------------------
 
 import {
-  users, employees, employeeMoneyHistory, dependents, regimeParameters,
+  users, employees, employeeMoneyHistory, regimeParameters,
   holidays, employeeCodeCounter, attendanceMonths, attendanceEntries, attendanceImports,
   allowanceItems, allowanceAssignments, allowanceAmounts,
   payrollPeriods, payrollEntries, payrollSlips,
@@ -36,7 +36,7 @@ export type BackupJsonFile = {
 };
 
 const JSON_TABLES = {
-  users, employees, employeeMoneyHistory, dependents,
+  users, employees, employeeMoneyHistory,
   regimeParameters, holidays, employeeCodeCounter,
   attendanceMonths, attendanceEntries, attendanceImports,
   allowanceItems, allowanceAssignments, allowanceAmounts,
@@ -89,7 +89,7 @@ export async function restoreBackupJson(db: DB, actor: Actor, file: {
       throw new ApiError(422, "INVALID_BACKUP", "Bảng allowanceAmounts có dòng trỏ tới nhân viên không có trong file dự phòng");
     }
   }
-  for (const k of ["dependents", "employeeMoneyHistory", "attendanceEntries", "allowanceAssignments", "payrollEntries", "payrollSlips", "tetBonusItems"] as const) {
+  for (const k of ["employeeMoneyHistory", "attendanceEntries", "allowanceAssignments", "payrollEntries", "payrollSlips", "tetBonusItems"] as const) {
     for (const row of file.data[k] as { employeeId?: unknown }[]) {
       if (typeof row.employeeId !== "string" || !empIds.has(row.employeeId)) {
         throw new ApiError(422, "INVALID_BACKUP", `Bảng ${k} có dòng trỏ tới nhân viên không có trong file dự phòng`);
@@ -110,7 +110,6 @@ export async function restoreBackupJson(db: DB, actor: Actor, file: {
     await tx.delete(payrollEntries);
     await tx.delete(payrollSlips);
     await tx.delete(tetBonusItems);
-    await tx.delete(dependents);
     await tx.delete(employeeMoneyHistory);
     await tx.delete(employees);
     await tx.delete(allowanceItems);
@@ -124,8 +123,16 @@ export async function restoreBackupJson(db: DB, actor: Actor, file: {
     await tx.delete(users);
     await tx.delete(employeeCodeCounter);
     // Nap lai theo thu tu phu thuoc (cha truoc, con sau — dung thu tu JSON_TABLES)
+    const legacyDependents = Array.isArray(file.data.dependents)
+      ? (file.data.dependents as { employeeId?: unknown }[]) : null;
     for (const [name, table] of Object.entries(JSON_TABLES)) {
-      const rows = file.data[name];
+      let rows = file.data[name] as Record<string, unknown>[];
+      if (name === "employees" && legacyDependents) {
+        rows = rows.map((r) => ({
+          ...r,
+          dependentsCount: legacyDependents.filter((d) => d.employeeId === r.id).length,
+        }));
+      }
       if (rows.length > 0) await tx.insert(table as never).values(rows as never);
     }
   });

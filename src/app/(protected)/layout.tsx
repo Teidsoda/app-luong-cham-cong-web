@@ -16,7 +16,7 @@ export default async function ProtectedLayout({ children }: { children: React.Re
   const items: NavItem[] = [
     { href: "/", label: "Trang chính" },
     { href: "/employees", label: "Nhân viên" },
-    { href: "/regime", label: "Chế độ" },
+    { href: "/regime", label: "Cài đặt" },
     { href: "/attendance", label: "Chấm công" },
     { href: "/allowances", label: "Phụ cấp" },
     { href: "/payroll", label: "Tính lương" },
@@ -26,7 +26,6 @@ export default async function ProtectedLayout({ children }: { children: React.Re
       ? [
           { href: "/admin/users", label: "Người dùng" },
           { href: "/admin/backup", label: "Sao lưu" },
-          { href: "/settings", label: "Cài đặt" },
         ]
       : []),
   ];

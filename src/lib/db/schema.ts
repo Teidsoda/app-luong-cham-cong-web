@@ -50,7 +50,10 @@ export const employees = sqliteTable("employees", {
   address: text("address"),
   bankName: text("bank_name"),
   bankAccount: text("bank_account"),
-  cccd: text("cccd"),
+  // Thay doi so 3 (SPEC-KHUNG-TINH-MOI Muc 1): ho so GON — bo CCCD, nguoi phu
+  // thuoc chi giu CON SO tong; them ma so thue ca nhan.
+  taxCode: text("tax_code"),
+  dependentsCount: integer("dependents_count").notNull().default(0),
   startDate: text("start_date").notNull(),
   endDate: text("end_date"),
   status: text("status").$type<EmployeeStatus>().notNull().default("dang_lam"),
@@ -70,17 +73,6 @@ export const employeeMoneyHistory = sqliteTable("employee_money_history", {
   effectiveMonth: text("effective_month").notNull(), // YYYY-MM
   changedBy: text("changed_by").notNull(),
   createdAt: createdAtCol(),
-});
-
-export const dependents = sqliteTable("dependents", {
-  id: idCol(),
-  employeeId: text("employee_id").notNull().references(() => employees.id),
-  fullName: text("full_name").notNull(),
-  relation: text("relation").notNull(),
-  birthYear: integer("birth_year"),
-  notes: text("notes"),
-  createdAt: createdAtCol(),
-  updatedAt: updatedAtCol(),
 });
 
 /** Tham so Che do: gia tri + hieu luc tu thang + can cu van ban. Doi = them dong moi. */

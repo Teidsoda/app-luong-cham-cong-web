@@ -7,7 +7,7 @@ import { downloadSlipImage } from "./slip-image";
 interface SlipRow {
   employeeId: string; code: string; fullName: string; payType: string;
   lines: {
-    luongChinh: number; tangCa: number; phuCapTong: number; thuong: number; tongThuNhap: number;
+    luongCong: number; tienTangCa: number; phuCapChiuThue: number; phuCapKhongThue: number; thuong: number; tongThuNhap: number;
     baoHiemNld: number; thueTncn: number; tamUngApDung: number; thucLanh: number; tamUngNoCuoiKy: number;
   };
 }
@@ -109,7 +109,8 @@ export default function PayslipsClient({ viewOnly }: { viewOnly: boolean }) {
       <h1>Bảng lương</h1>
       <p style={{ color: "var(--color-muted)", maxWidth: 780 }}>
         Chỉ xem và xuất phiếu của các kỳ ĐÃ CHỐT ở tab Tính lương — số liệu ở đây là bản đóng băng,
-        muốn sửa phải hủy chốt kỳ. Mỗi lần mở một phiếu đều được ghi vào nhật ký hệ thống.
+        muốn sửa phải hủy chốt kỳ. Bấm vào tên nhân viên để mở phiếu lương của người đó.
+        Mỗi lần mở một phiếu đều được ghi vào nhật ký hệ thống.
       </p>
       {msg && <p role="status">{msg}</p>}
       <label>Kỳ đã chốt:{" "}
@@ -129,9 +130,9 @@ export default function PayslipsClient({ viewOnly }: { viewOnly: boolean }) {
           </div>
           <table style={{ borderCollapse: "collapse", width: "100%" }}>
             <thead><tr>
-              <th></th><th style={{ textAlign: "left" }}>Nhân viên</th><th style={{ textAlign: "left" }}>Hình thức</th>
-              <th style={{ textAlign: "right" }}>Lương chính</th><th style={{ textAlign: "right" }}>Tăng ca</th>
-              <th style={{ textAlign: "right" }}>Phụ cấp</th><th style={{ textAlign: "right" }}>Thưởng</th>
+              <th></th><th style={{ textAlign: "left" }}>Nhân viên</th>
+              <th style={{ textAlign: "right" }}>Lương công</th><th style={{ textAlign: "right" }}>Phụ cấp</th>
+              <th style={{ textAlign: "right" }}>Tăng ca</th><th style={{ textAlign: "right" }}>Tổng thu nhập</th>
               <th style={{ textAlign: "right" }}>Bảo hiểm</th><th style={{ textAlign: "right" }}>Thuế</th>
               <th style={{ textAlign: "right" }}>Tạm ứng</th><th style={{ textAlign: "right" }}>Thực lãnh</th><th></th>
             </tr></thead>
@@ -144,12 +145,16 @@ export default function PayslipsClient({ viewOnly }: { viewOnly: boolean }) {
                       if (e.target.checked) next.add(s.employeeId); else next.delete(s.employeeId);
                       setSelected(next);
                     }} /></td>
-                  <td>{s.code} · {s.fullName}</td>
-                  <td>{s.payType === "cong_nhat" ? "Công nhật" : "Lương tháng"}</td>
-                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.luongChinh)}</td>
-                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tangCa)}</td>
-                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.phuCapTong)}</td>
-                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.thuong)}</td>
+                  <td>
+                    <button className="btn-plain" style={{ font: "inherit", textAlign: "left" }}
+                      onClick={() => void openDetail(s.employeeId)} title="Mở phiếu lương">
+                      {s.code} · {s.fullName}
+                    </button>
+                  </td>
+                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.luongCong)}</td>
+                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.phuCapChiuThue + s.lines.phuCapKhongThue)}</td>
+                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tienTangCa)}</td>
+                  <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tongThuNhap)}</td>
                   <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.baoHiemNld)}</td>
                   <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.thueTncn)}</td>
                   <td className="num" style={{ textAlign: "right" }}>{formatVnd(s.lines.tamUngApDung)}</td>
@@ -159,7 +164,7 @@ export default function PayslipsClient({ viewOnly }: { viewOnly: boolean }) {
               ))}
             </tbody>
             <tfoot><tr style={{ borderTop: "2px solid var(--color-border)" }}>
-              <td colSpan={10} style={{ textAlign: "right" }}><strong>Tổng thực lãnh kỳ</strong></td>
+              <td colSpan={9} style={{ textAlign: "right" }}><strong>Tổng thực lãnh kỳ</strong></td>
               <td className="num" style={{ textAlign: "right" }}><strong>{formatVnd(totalNet)}</strong></td><td></td>
             </tr></tfoot>
           </table>

@@ -151,8 +151,9 @@ export default function AttendanceClient({ isAdmin, viewOnly }: { isAdmin: boole
     <main>
       <h1>Chấm công</h1>
       <p style={{ color: "var(--color-muted)", marginTop: 0 }}>
-        Bảng công theo tháng: ô ngày công ghi 1 · 0,5 · 0 (0 = không đi làm, tính vào phép năm theo thứ tự thời gian);
-        giờ tăng ca app tự xếp loại theo lịch (ngày thường / chủ nhật / ngày lễ ở tab Chế độ).
+        Bảng công theo tháng: ô ngày công ghi 1 · 0,5 · 0 (0 = không đi làm, tính vào phép năm theo thứ tự thời gian;
+        ngày 0 rơi vào ngày lễ hoặc ngày nghỉ tuần không tính vào phép);
+        giờ tăng ca tính theo một hệ số chung ở màn Cài đặt.
         Chờ việc ghi theo ngày, trực đêm ghi theo giờ — nhập tay trong app.
       </p>
 
@@ -165,7 +166,8 @@ export default function AttendanceClient({ isAdmin, viewOnly }: { isAdmin: boole
         </span>
         {!readOnly && (
           <>
-            <button onClick={() => { if (window.confirm(`Chấm đủ công cả tháng ${month} cho cả danh sách? Chỉ điền vào ô ngày thường đang trống, chừa chủ nhật và ngày lễ, không đè ô đã có giá trị.`)) void post("/api/attendance/fill", { month }, "Đã chấm đủ công cả tháng"); }}>Chấm đủ công cả tháng</button>
+            <button onClick={() => { if (window.confirm(`Điền công cho các ngày còn trống của tháng ${month} (cả danh sách)? Chỉ điền vào ô ngày thường đang trống, chừa ngày nghỉ tuần, ngày lễ và ngày chưa tới, không đè ô đã có giá trị.`)) void post("/api/attendance/fill", { month }, "Đã điền công ngày còn trống"); }}>Điền công ngày còn trống</button>
+            <button onClick={() => { if (window.confirm(`Xóa công cả tháng ${month}? Toàn bộ ô ngày công và giờ tăng ca của tháng sẽ bị xóa (chờ việc / trực đêm được giữ nguyên).`)) void post("/api/attendance/clear", { month }, "Đã xóa công cả tháng"); }}>Xóa công cả tháng</button>
             <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
               <input type="date" value={copyFrom} min={`${month}-01`} max={`${month}-31`} onChange={(e) => setCopyFrom(e.target.value)} aria-label="Ngày nguồn" />
               →

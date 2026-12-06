@@ -50,7 +50,7 @@ export default function AllowancesClient({ viewOnly }: { viewOnly: boolean }) {
       {grid.items.map((item) => (
         <section key={item.id} style={{ marginTop: 22, border: "1px solid var(--color-border)", borderRadius: 8, padding: 12 }}>
           <h2 style={{ marginTop: 0 }}>{item.name}
-            {item.mealCapApplies === 1 && <span style={{ color: "var(--color-muted)", fontSize: 13 }}> — chịu thuế phần vượt hạn mức ăn ca ở tab Chế độ</span>}
+            {item.code === "an_trua" && <span style={{ color: "var(--color-muted)", fontSize: 13 }}> — phụ cấp không chịu thuế trên phiếu; các khoản còn lại là phụ cấp chịu thuế</span>}
           </h2>
           <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center", marginBottom: 8 }}>
             <span>Mức chung/tháng: <strong className="num">{formatVnd(grid.common[item.id])}</strong></span>

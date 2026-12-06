@@ -4,8 +4,9 @@ import type { DB } from "@/lib/db";
 import { payrollSlips, payrollPeriods, employees, auditLogs } from "@/lib/db/schema";
 import { ApiError } from "@/lib/errors";
 import { writeAudit, type Actor } from "@/lib/audit";
-import { loadParams, type SlipData } from "./payroll";
+import { type SlipData } from "./payroll";
 import { computeLeaveAllocation } from "./attendance";
+import { adaptLegacySlipData } from "@/features/payslips/slip-model";
 
 /**
  * Bang luong (CHI-TIET-TAB-BANG-LUONG da khoa): chi DOC phieu da dong bang o Lat 3 —
@@ -24,12 +25,15 @@ export async function getClosedSlips(db: DB, month: string): Promise<SlipData[]>
     .orderBy(asc(payrollSlips.employeeId));
   const emps = await db.select().from(employees);
   const order = new Map(emps.map((e) => [e.id, e.code]));
-  return rows.map((r) => r.data as SlipData)
+  // Chuan hoa luc doc: phieu dinh dang khung cu duoc adapt sang mo hinh hien thi
+  // (Delta DK-2-D1) — moi be mat doc phieu dong bang deu qua ham nay.
+  return rows.map((r) => adaptLegacySlipData(r.data as SlipData))
     .sort((a, b) => (order.get(a.employeeId) ?? "").localeCompare(order.get(b.employeeId) ?? ""));
 }
 
 export interface SlipDetail extends SlipData {
   position: string;
+  startDate: string; taxCode: string | null; bankName: string | null; bankAccount: string | null;
   leaveQuota: number; leaveUsedTotal: number; leaveRemaining: number;
   insuranceRateTotal: number; // tong ti le NLD tai thang cua phieu (doc tu Che do)
   taxableIncome: number; taxDeductionTotal: number;
@@ -48,8 +52,8 @@ export async function viewSlipDetail(
   await writeAudit(db, actor, "PAYSLIP_VIEW", "employee", input.employeeId,
     `${slip.code} · ${slip.fullName}`, { month: input.month });
 
-  // Can cu giai trinh (khong phai dong tien): suy tu dau vao da dong bang + tham so cua thang phieu
-  const { params } = await loadParams(db, input.month);
+  // Can cu giai trinh: toan bo nam ngay trong phieu dong bang (dong tien + anh
+  // chup Cai dat tai thoi diem tinh) — khong doc lai tham so hien hanh.
   let leaveQuota = 0, leaveUsedTotal = 0;
   if (emp) {
     const alloc = await computeLeaveAllocation(db, emp, Number(input.month.slice(0, 4)));
@@ -57,26 +61,16 @@ export async function viewSlipDetail(
     leaveUsedTotal = alloc.totalPaid;
   }
   const inp = slip.inputs;
-  const actualDays = inp.W + inp.S + inp.H;
-  const taxableAllowances = params ? inp.allowances.reduce((s, a) => {
-    const raw = (a.monthlyAmount / params.standardWorkdays) * actualDays;
-    if (a.mealCapApplies) return s + Math.max(0, raw - params.mealCap);
-    return s + (a.taxable ? raw : 0);
-  }, 0) : 0;
-  const taxableIncome = params
-    ? Math.round(slip.lines.luongChinh + slip.lines.tangCa + slip.lines.choViec + slip.lines.trucDem
-      + taxableAllowances + slip.lines.thuong + slip.lines.thuongTetTrongThang - slip.lines.baoHiemNld)
-    : 0;
-  const taxDeductionTotal = params
-    ? params.personalDeduction + params.dependentDeduction * inp.dependentsCount
-    : 0;
   return {
     ...slip,
     position: emp?.position ?? "",
+    startDate: emp?.startDate ?? "", taxCode: emp?.taxCode ?? null,
+    bankName: emp?.bankName ?? null, bankAccount: emp?.bankAccount ?? null,
     leaveQuota, leaveUsedTotal, leaveRemaining: Math.max(0, leaveQuota - leaveUsedTotal),
-    insuranceRateTotal: params ? params.bhxhEmp + params.bhytEmp + params.bhtnEmp : 0,
-    taxableIncome, taxDeductionTotal,
-    standardWorkdays: params?.standardWorkdays ?? 26,
+    insuranceRateTotal: (inp.bhxhEmp ?? 0) + (inp.bhytEmp ?? 0) + (inp.bhtnEmp ?? 0),
+    taxableIncome: slip.lines.thuNhapChiuThue,
+    taxDeductionTotal: (inp.personalDeduction ?? 0) + (inp.dependentDeduction ?? 0) * inp.dependentsCount,
+    standardWorkdays: inp.standardWorkdays,
     orgName: input.orgName,
   };
 }
@@ -134,12 +128,12 @@ function slipSheetRows(slips: SlipData[]): (string | number)[][] {
     "Bảo hiểm NLĐ", "Thuế TNCN", "Tạm ứng trừ", "Khấu trừ khác", "Thực lãnh", "Nợ ứng cuối kỳ", "Bảo hiểm công ty đóng"];
   const rows: (string | number)[][] = [header];
   for (const s of slips) {
-    const byCode = new Map(s.lines.allowances.map((a) => [a.code, a.amount]));
+    const byCode = new Map(s.lines.allowances.map((a) => [a.code, a.monthlyAmount]));
     const known = ["an_trua", "xang_xe", "trach_nhiem", "quan_ly"];
-    const other = s.lines.allowances.filter((a) => !known.includes(a.code)).reduce((sum, a) => sum + a.amount, 0);
+    const other = s.lines.allowances.filter((a) => !known.includes(a.code)).reduce((sum, a) => sum + a.monthlyAmount, 0);
     rows.push([
       s.code, s.fullName, s.payType === "cong_nhat" ? "Công nhật" : "Lương tháng",
-      s.lines.luongChinh, s.lines.tangCa, s.lines.choViec, s.lines.trucDem,
+      s.lines.luongCong, s.lines.tienTangCa, s.lines.choViec, s.lines.trucDem,
       byCode.get("an_trua") ?? 0, byCode.get("xang_xe") ?? 0, byCode.get("trach_nhiem") ?? 0, byCode.get("quan_ly") ?? 0,
       other, s.lines.thuong, s.lines.tongThuNhap, s.lines.baoHiemNld, s.lines.thueTncn,
       s.lines.tamUngApDung, s.lines.khauTruKhac, s.lines.thucLanh, s.lines.tamUngNoCuoiKy, s.lines.baoHiemCty,

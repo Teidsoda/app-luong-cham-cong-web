@@ -21,3 +21,11 @@
   Trước khi build lại phải chắc không còn tiến trình build/server cũ nào chạy.
 - 28/11/2026 [đồng bộ] Mọi đường lỗi của đồng bộ (gồm lỗi tải object và giải mã) phải nằm trong
   vùng ghi SYNC_FAIL — lỗi xảy ra trước vùng try chính từng làm thất bại đồng bộ mà nhật ký trống.
+- drizzle-kit generate HỎI TƯƠNG TÁC (create hay rename cột) khi schema bỏ/thêm cột —
+  chạy qua exec không TTY thì TREO vô hạn, không có output. Cách xử lý đã dùng ở migration
+  0005: viết tay file SQL + snapshot (sao từ snapshot trước, sửa cấu trúc JSON, prevId trỏ
+  snapshot cũ) + thêm dòng vào meta/_journal.json; migrator lúc chạy chỉ cần SQL + journal.
+  Sau đó PHẢI tự kiểm SQL migration trên dữ liệu mẫu bằng sqlite3 trước khi tin.
+- Đổi định dạng SlipData (phiếu đóng băng lưu JSON): phiếu đã chốt ở định dạng cũ sẽ đọc ra
+  undefined ở các trường mới — khi đổi khung tính phải tuyên bố rõ dữ liệu đóng băng cũ xử lý
+  thế nào (đợt này: không chuyển đổi vì chưa có dữ liệu thật; bản local chỉ là dữ liệu thử).

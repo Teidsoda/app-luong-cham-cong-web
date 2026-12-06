@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "@/components/custom/api";
 
 type Row = { id: string; actorUsername: string; actorRole: string; action: string; entityType: string; entityLabel: string | null; details: unknown; createdAt: string };
-const ACTIONS = ["", "LOGIN", "USER_CREATE", "USER_UPDATE", "EMPLOYEE_CREATE", "EMPLOYEE_UPDATE", "EMPLOYEE_MONEY_CHANGE", "EMPLOYEE_STATUS_CHANGE", "EMPLOYEE_VIEW_CCCD", "DEPENDENT_ADD", "DEPENDENT_UPDATE", "DEPENDENT_REMOVE", "REGIME_PARAM_ADD", "HOLIDAY_ADD", "HOLIDAY_REMOVE", "BACKUP_EXPORT", "BACKUP_RESTORE"];
+const ACTIONS = ["", "LOGIN", "USER_CREATE", "USER_UPDATE", "EMPLOYEE_CREATE", "EMPLOYEE_UPDATE", "EMPLOYEE_MONEY_CHANGE", "EMPLOYEE_STATUS_CHANGE", "CALC_SETTINGS_UPDATE", "SETTINGS_UPDATE", "HOLIDAY_ADD", "HOLIDAY_REMOVE", "BACKUP_EXPORT", "BACKUP_RESTORE"];
 
 export default function AuditPage() {
   const [rows, setRows] = useState<Row[]>([]);

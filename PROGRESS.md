@@ -670,3 +670,120 @@
   .modal-mid (gỡ inline maxWidth/maxHeight/overflow) · nhãn Import Excel + 2 neo xuất Excel dùng
   .btn-plain (gỡ inline). Ảnh chứng minh: screenshots-lat-w2-goi-qc/13-cua-so-xem-truoc-import.png
   + 14-cua-so-chi-tiet-phieu.png. QC kiểm lại delta bằng md5 + 2 ảnh, không mở vòng mới.
+- ĐỢT ĐỔI KHUNG TÍNH — GÓI ĐK-1 LÕI TÍNH (05/12/2026, theo Phiếu N-01 + Quyết định thay đổi
+  số 3 + SPEC-KHUNG-TINH-MOI): hồ sơ nhân viên gọn (migration 0005: bỏ CCCD + bảng người phụ
+  thuộc → cột số đếm có đếm ngược dữ liệu cũ, thêm mã số thuế; đã kiểm migration trên dữ liệu
+  mẫu tiền-thay-đổi bằng sqlite3: đếm 2/0/1 đúng, cột CCCD mất) · tab Chế độ chuyển thành màn
+  Cài đặt giá trị hiện hành (service calc-settings trên app_settings: công chuẩn · giờ/công ·
+  hệ số tăng ca · ngày nghỉ tuần · lương cơ sở · lương tối thiểu vùng · 7 tỉ lệ BH/công đoàn ·
+  2 giảm trừ · biểu thuế 5 bậc · hạn phép; sửa áp dụng ngay, có nhật ký; lịch lễ + tên đơn vị
+  gộp vào cùng màn; điều hướng «Chế độ» → «Cài đặt», /settings cũ chuyển hướng) · động cơ tính
+  viết lại theo Mục 3 (hl = lv + P + L · phụ cấp cộng thẳng · tăng ca một hệ số + phần miễn
+  thuế · chờ việc/trực đêm giữ định nghĩa DNME · không đóng BH khi kl ≥ 14 hoặc căn cứ = 0 ·
+  trần 20× tự suy · tổng chi phí công ty = A + BH công ty + công đoàn) · phân bổ phép: ngày 0
+  rơi vào ngày lễ/ngày nghỉ tuần không ăn hạn phép · chấm công thêm nút «Xóa công cả tháng»
+  và nút điền bỏ qua ngày chưa tới như bản mẫu · phiếu mang cấu trúc nội dung Mục 5 (tóm tắt
+  công · A/B · thực lĩnh + bằng chữ qua lib/number-words · khung thuế · khung doanh nghiệp).
+  KIỂM CHỨNG: lint đạt (0 lỗi) · typecheck đạt · test 78/78 (10 file) · build đạt. 3 ca nghiệm
+  thu A/B/C đúng từng đồng ở mức hàm tính (A thực lĩnh 16.761.731 · B 11.125.000 · C thực lĩnh
+  0 + nợ 11.040.000). ÁNH XẠ BỘ TEST 76 → 78 ca: payroll.test 13 → 12 (7 ca số khóa khung cũ +
+  ca chia ngày phụ cấp + ca trần theo mốc hiệu lực ĐƯỢC THAY bằng 3 ca A/B/C + ca phụ cấp
+  không chia ngày + ca không-BH-khi-kl≥14 + ca trần theo Cài đặt; ca biểu thuế giữ nguyên qua
+  ca A/C; ca phân bổ phép giữ + thêm ca ngày 0 lễ/chủ nhật; ca chốt kỳ + ca phân giải phụ cấp
+  giữ nguyên) · lat1.test 15 → 15 (danh sách phụ thuộc → con số · CCCD → hồ sơ gọn/MST ·
+  hiệu lực theo tháng ×2 → Cài đặt hiện hành ×2 · trần theo mốc → trần tự suy) · payslip.test
+  9 → 9 (kỳ vọng thuế Tết chuyển sang kiểm theo biểu thuế + bất biến; tổng chi phí Dashboard
+  cộng thêm công đoàn) · slip-model.test 3 → 6 (viết lại theo mẫu phiếu Mục 5 trên số Ca A +
+  đọc số thành chữ) · 6 file còn lại giữ nguyên xanh (attendance 16 · backup-restore 4 ·
+  bcc-parse 2 · holidays 5 · scaffold 2 · web-platform 7). Ảnh thật ở
+  screenshots-doi-khung-dk1/ (Cài đặt · form nhân viên gọn · chấm công). KHAI RÕ khi báo cáo:
+  (1) ngày 0 trên ngày lễ/ngày nghỉ tuần không ăn phép — hệ quả tất yếu để hl không trùng
+  (L đã trả ngày lễ); (2) công đoàn 2% tính trên căn cứ BH đã áp trần như các tỉ lệ BH công
+  ty; (3) «Xóa tháng» chỉ xóa ô NC + giờ TC, giữ chờ việc/trực đêm; (4) phiếu đóng băng ở
+  định dạng khung cũ (chỉ tồn tại trong dữ liệu thử local) không chuyển đổi — bản go-live
+  chưa có dữ liệu thật. Chờ Kiến trúc sư đối chiếu lớp 3 + QC; gói ĐK-2 làm tiếp sau báo cáo này.
+- ĐỢT ĐỔI KHUNG TÍNH — GÓI ĐK-2 TRÌNH BÀY (05/12/2026, theo Phiếu N-01 + SPEC-KHUNG-TINH-MOI
+  Mục 5/6): phiếu lương mẫu mới hoàn chỉnh — dải Ô TÓM TẮT CÔNG thay dòng chữ (ô Công hưởng
+  lương hl tô đậm nền xanh chính; bản chữ PNG giữ nguyên câu tóm tắt đầy đủ nên nội dung hai
+  bản vẫn khớp tuyệt đối) · hai khung «Cách tính thuế» và «Phần doanh nghiệp đóng» được đóng
+  khung riêng · khung doanh nghiệp nay kèm % từng khoản (tỉ lệ phần công ty được chụp vào
+  phiếu đóng băng từ đợt này — phiếu cũ không có thì chỉ hiện căn cứ) · THỰC LĨNH + bằng chữ
+  giữ nguyên, KHÔNG dòng ký tên. Bảng lương cột gọn đúng Mục 6 (lương công · phụ cấp · tăng
+  ca · tổng thu nhập · BH · thuế · tạm ứng · thực lãnh — bỏ cột Hình thức + Thưởng), bấm vào
+  TÊN nhân viên mở phiếu (nút «Xem phiếu» giữ thêm). Dashboard đổi thứ tự theo Phần 8: thẻ
+  KPI + biểu đồ xu hướng chi phí làm mặt chính, cảnh báo + hoạt động gần đây chuyển xuống
+  dưới. Vá kèm: Dashboard đọc phiếu đóng băng định dạng khung cũ (chỉ còn trong dữ liệu thử)
+  không còn ra NaN ở dòng so kỳ trước/biểu đồ (công đoàn cũ coi như 0). KIỂM CHỨNG: lint đạt ·
+  typecheck đạt · test 78/78 (slip-model cập nhật: ca dải ô thay ca dòng chữ — khẳng định nội
+  dung tương đương + ô hl strong; thêm khẳng định % khung doanh nghiệp + cờ đóng khung) ·
+  build đạt. Ảnh thật ở screenshots-doi-khung-dk2/ (Dashboard mới · Bảng lương cột gọn ·
+  phiếu mở từ bảng · bản in phiếu đầy đủ) — chụp trên BẢN SAO cách ly của dữ liệu local sau
+  khi hủy chốt + chốt lại kỳ 11/2026 theo khung mới (lần chốt 3, 4 phiếu) vì cơ sở dữ liệu
+  local đang được phòng QC dùng song song cho lớp 2 của ĐK-1 (hai tiến trình dùng chung một
+  file gây SQLITE_BUSY chập chờn — đã ghi nhận, không phải lỗi app). Dữ liệu thử local có
+  thay đổi ở mức fixture để phục vụ ảnh: kỳ 11/2026 chốt lại theo khung mới (tổng chi phí
+  59.036.538đ theo khung mới + nhân sự QC tạo thêm), NV07 của QC được điền công tháng 11 và
+  đặt lương tháng 9.000.000đ hiệu lực 2026-11 để đủ điều kiện chốt kỳ. Chờ Kiến trúc sư đối
+  chiếu lớp 3 + QC lớp 2 cho cả đợt đổi khung.
+- KIẾN TRÚC SƯ ĐỐI CHIẾU GÓI ĐK-1: ĐẠT LỚP 3 (05/12/2026 — kiểm trên đĩa commits 74b4887 +
+  966e61f, 3 ảnh thật, ca A 16.761.731 + nợ Ca C 11.040.000 có nguyên văn trong test, tự chạy
+  lại 78/78, ánh xạ 76 → 78 được chấp nhận). CẢ 5 ĐIỂM TỰ QUYẾT CỦA THI CÔNG ĐƯỢC CHẤP NHẬN
+  thành luật SPEC: (a) ngày 0 rơi lễ/ngày nghỉ tuần không ăn hạn phép · (b) công đoàn 2% trên
+  căn cứ BH đã áp trần · (c) xóa tháng chỉ xóa ô công + giờ TC · (d) bỏ lỗi «thiếu căn cứ BH»
+  ở kiểm tra đầu vào, giữ cảnh báo Dashboard · (e) phiếu đóng băng dữ liệu thử không chuyển
+  đổi định dạng. Phiếu QC ĐK-1 do Kiến trúc sư phát ngay sau phán quyết này.
+- KIẾN TRÚC SƯ ĐỐI CHIẾU GÓI ĐK-2: ĐẠT LỚP 3 (05/12/2026 — kiểm trên đĩa commit 4ce3d84,
+  4 ảnh thật, tự chạy lại 78/78). Điểm vá NaN Dashboard với phiếu định dạng cũ được ghi nhận
+  là sửa đúng. Ba khai báo (va chạm dữ liệu thử song song · fixture NV07 · style tại chỗ cho
+  bề mặt phiếu) được chuyển nguyên trạng sang QC kèm phiếu kiểm ĐK-2; riêng fixture NV07:
+  nếu QC cần nguyên trạng, Thi công khôi phục từ sao lưu trong app theo yêu cầu qua Kiến trúc
+  sư. ĐỢT ĐỔI KHUNG TÍNH ĐÃ THI CÔNG XONG CẢ 2 GÓI Ở LỚP THI CÔNG + LỚP 3 — còn chờ cổng
+  QC lớp 2 cho ĐK-1 và ĐK-2.
+- DELTA ĐK-1-D1 (05/12/2026, theo phán quyết QC QC-PHAN-QUYET-GOI-DK1 — ĐK-1 rớt lớp 2
+  đúng 1 tiêu chí): sửa PHÂN BỔ PHÉP cho người vào làm giữa năm — trước đây cấp trước toàn
+  bộ hạn mức năm (vào tháng 3 → 10 ngày dùng ngay), nay CỘNG DỒN theo thời gian: tại bất kỳ
+  tháng nào, tổng phép đã cấp từ đầu năm không vượt hạn mức đã cộng dồn tới tháng đó (mỗi
+  tháng làm việc = 1/12 hạn mức năm, tháng vào làm tính tròn; người đã làm từ trước 01/01
+  dùng hạn mức cả năm ngay). Ca bắt lỗi của QC nay đúng: vào 05/03/2027, 3 ngày 0 trong
+  tháng vào làm → P = 1, kl = 2, thực lĩnh 11.125.000đ. VÁ ĐIỂM MÙ BỘ TEST theo yêu cầu
+  kèm: thêm ca Ca B ĐẦU-CUỐI đi qua đường phân bổ thật (chấm công → phân bổ → phiếu, trước
+  đây ca B nạp thẳng P/kl vào hàm tính phiếu) + ca hồi quy đúng mẫu QC sẽ kiểm lại (vào
+  tháng 3, ngày 0 ở tháng 3 và tháng 5 — tháng 5 ăn phép tới hạn cộng dồn = 3: P tháng 5
+  = 2, kl = 1). Hai ca cũ viết lại theo luật cộng dồn (khai rõ, không nới lỏng): ca «hết
+  12 ngày phép» ở payroll.test (người vào 05/01: rải ngày 0 đều các tháng, tháng 12 mới
+  chạm đủ 12) và ca «vượt hạn mức» ở attendance.test (vào 05/01/2026: tháng 10 ăn đủ 10
+  theo cộng dồn, tháng 11 chỉ thêm 1 phép + 4 không lương thay vì 2 + 3 như cách cấp
+  trước). KIỂM CHỨNG: lint đạt · typecheck đạt · test 80/80 (78 → 80: payroll.test
+  12 → 14) · build đạt. Chờ QC kiểm lại đúng phạm vi delta (Ca B đầu-cuối + ca hồi quy).
+- DELTA ĐK-2-D1 (05/12/2026, theo phán quyết QC QC-PHAN-QUYET-GOI-DK2 — ĐK-2 rớt lớp 2
+  đúng 1 điểm): kỳ có phiếu đóng băng ĐỊNH DẠNG KHUNG CŨ (10 + 11/2026 ở dữ liệu thử) hiển
+  thị sai (NaN/undefined, câu sai sự thật «không đóng bảo hiểm»). Sửa theo cách Kiến trúc
+  sư chọn: BỘ CHUYỂN ĐỔI LÚC ĐỌC adaptLegacySlipData trong slip-model, áp tại
+  getClosedSlips (mọi bề mặt đọc phiếu đều qua đây) — dữ liệu đóng băng KHÔNG bị sửa.
+  Ánh xạ: lương chính → Lương công · phụ cấp theo cờ chịu thuế LƯU TRONG phiếu cũ (số đã
+  trả ở trường amount) · tăng ca cũ → Tăng ca · W+S+H → công thực tế · U → nghỉ không
+  lương · BH hai phía nguyên vẹn → câu «không đóng bảo hiểm» chỉ còn hiện khi dòng BH
+  của phiếu thật bằng 0. Trường khung cũ thật không có thì KHÔNG in: tỉ lệ % ở dòng BH
+  (chỉ in căn cứ), khung «Cách tính thuế» (bỏ cả khung), dòng kinh phí công đoàn ở khung
+  doanh nghiệp; diễn giải lương công/tăng ca ghi rõ «khung tính cũ». Công chuẩn 26 +
+  8 giờ/ngày là luật khóa cứng của chính khung cũ nên hiện bình thường. Test hồi quy mới
+  ở payslip.test: fixture phiếu khung cũ (số đối chiếu của QC: lương chính 16.153.846 ·
+  BH NLĐ 1.050.000 · BH công ty 2.150.000 · thực lĩnh 7.187.711) phủ cả hai bề mặt —
+  cột Bảng lương + mô hình phiếu (không NaN/undefined, không câu sai, không khung thuế,
+  không dòng công đoàn). KIỂM CHỨNG: lint đạt · typecheck đạt · test 81/81 (80 → 81) ·
+  build đạt. Ảnh thật kỳ khung cũ 10/2026 ở screenshots-doi-khung-dk2-d1/ (Bảng lương đủ
+  cột + phiếu NV01 đủ dòng BH hai phía, tổng chi phí doanh nghiệp 21.200.000đ), chụp trên
+  bản sao cách ly của dữ liệu local. Chờ QC kiểm lại hai bề mặt trên kỳ 10 + 11/2026.
+- KIẾN TRÚC SƯ ĐỐI CHIẾU DELTA ĐK-1-D1: ĐẠT LỚP 3 (05/12/2026 — kiểm trên đĩa commit
+  2b6d9ca, tự chạy lại 80/80). Hai ca test cũ viết lại được chấp nhận (khẳng định cũ mã
+  hóa đúng hành vi cấp-trước — chính là lỗi; bản viết lại khớp luật cộng dồn, khai rõ,
+  không phải nới lỏng). PHÂN XỬ ĐIỂM RANH GIỚI: GIỮ nguyên cách Thi công đã làm — người
+  vào làm sau ngày 01/01 của năm (kể cả vào tháng 1, ví dụ 05/01) đều thuộc diện cộng
+  dồn; chỉ người đã làm từ trước 01/01 mới giữ hạn mức cả năm từ đầu năm; miễn trừ riêng
+  cho người vào tháng 1 sẽ tái tạo cấp-trước ở quy mô nhỏ. Phiếu QC kiểm lại đã phát.
+- KIẾN TRÚC SƯ ĐỐI CHIẾU DELTA ĐK-2-D1: ĐẠT LỚP 3 (05/12/2026 — kiểm trên đĩa commit
+  b7ef02e, 2 ảnh thật, tự chạy lại 81/81). Cách suy biến trung thực cho trường khung cũ
+  không có (bỏ khung thuế thay vì suy diễn lại · không in % · không dòng công đoàn · ghi
+  rõ «theo khung tính cũ» ở diễn giải) được GHI NHẬN THÀNH CÁCH LÀM CHUẨN cho các định
+  dạng cũ về sau. Quan sát Tổng hợp năm được ghi nhận, không cần sửa. Phiếu QC kiểm lại
+  đã phát — đây là cổng cuối của đợt đổi khung tính (cùng phiếu kiểm lại ĐK-1-D1).

@@ -7,12 +7,11 @@ import { LABOR_TYPES, POSITIONS, PAY_TYPES, MONEY_FIELDS, labelOf } from "@/lib/
 type Emp = {
   id: string; code: string; fullName: string; laborType: string; position: string;
   payType: string; birthDate: string | null; phone: string | null; address: string | null;
-  bankName: string | null; bankAccount: string | null; cccdMasked: string | null; hasCccd: boolean;
+  bankName: string | null; bankAccount: string | null; taxCode: string | null;
   startDate: string; endDate: string | null; status: string; notes: string | null;
   monthlySalary: number | null; dailyRate: number | null; insuranceBase: number | null;
   dependentCount: number;
 };
-type Dep = { id: string; fullName: string; relation: string; birthYear: number | null; notes: string | null };
 type MoneyRow = { id: string; field: string; oldValue: number | null; newValue: number | null; effectiveMonth: string; changedBy: string; createdAt: string };
 
 const inp: React.CSSProperties = { display: "block", width: "100%", padding: 7, marginTop: 3 };
@@ -72,7 +71,7 @@ export default function EmployeesClient() {
           </tbody>
         </table>
       </div>
-      <p style={{ color: "var(--color-muted)", fontSize: 13 }}>Ấn vào một dòng để xem hồ sơ chi tiết, lịch sử mức tiền và người phụ thuộc. Hồ sơ nhân viên không có thao tác xóa — người nghỉ việc chuyển trạng thái «Đã nghỉ».</p>
+      <p style={{ color: "var(--color-muted)", fontSize: 13 }}>Ấn vào một dòng để xem hồ sơ chi tiết và lịch sử mức tiền. Hồ sơ nhân viên không có thao tác xóa — người nghỉ việc chuyển trạng thái «Đã nghỉ».</p>
 
       {selected && (
         <EmployeeDetail id={selected} onClose={() => setSelected(null)} onChanged={() => void load()}
@@ -99,7 +98,8 @@ function EmployeeForm({ initial, onClose, onSaved }: { initial: Emp | null; onCl
     address: initial?.address ?? "",
     bankName: initial?.bankName ?? "",
     bankAccount: initial?.bankAccount ?? "",
-    cccd: "",
+    taxCode: initial?.taxCode ?? "",
+    dependentsCount: initial?.dependentCount?.toString() ?? "0",
     startDate: initial?.startDate ?? "",
     notes: initial?.notes ?? "",
     monthlySalary: initial?.monthlySalary?.toString() ?? "",
@@ -119,9 +119,10 @@ function EmployeeForm({ initial, onClose, onSaved }: { initial: Emp | null; onCl
       fullName: f.fullName, laborType: f.laborType, position: f.position, payType: f.payType,
       birthDate: f.birthDate || null, phone: f.phone || null, address: f.address || null,
       bankName: f.bankName || null, bankAccount: f.bankAccount || null,
+      taxCode: f.taxCode || null,
+      dependentsCount: f.dependentsCount.trim() === "" ? 0 : Number(f.dependentsCount),
       startDate: f.startDate, notes: f.notes || null, confirmWarnings: confirm,
     };
-    if (f.cccd) body.cccd = f.cccd;
     if (!isEdit) {
       body.monthlySalary = f.payType === "luong_thang" ? num(f.monthlySalary) : null;
       body.dailyRate = f.payType === "cong_nhat" ? num(f.dailyRate) : null;
@@ -173,7 +174,8 @@ function EmployeeForm({ initial, onClose, onSaved }: { initial: Emp | null; onCl
           {!isEdit && (
             <label>Tháng hiệu lực của các mức tiền *<input style={inp} type="month" value={f.moneyEffectiveMonth} onChange={(e) => set("moneyEffectiveMonth", e.target.value)} /></label>)}
           <label>Số điện thoại<input style={inp} value={f.phone} onChange={(e) => set("phone", e.target.value)} /></label>
-          <label>Số CCCD<input style={inp} value={f.cccd} onChange={(e) => set("cccd", e.target.value)} placeholder={isEdit ? "Để trống nếu không đổi" : ""} /></label>
+          <label>Mã số thuế cá nhân<input style={inp} value={f.taxCode} onChange={(e) => set("taxCode", e.target.value)} /></label>
+          <label>Số người phụ thuộc<input style={inp} inputMode="numeric" value={f.dependentsCount} onChange={(e) => set("dependentsCount", e.target.value)} /></label>
           <label>Ngân hàng<input style={inp} value={f.bankName} onChange={(e) => set("bankName", e.target.value)} /></label>
           <label>Số tài khoản<input style={inp} value={f.bankAccount} onChange={(e) => set("bankAccount", e.target.value)} /></label>
           <label style={{ gridColumn: "1 / -1" }}>Địa chỉ<input style={inp} value={f.address} onChange={(e) => set("address", e.target.value)} /></label>
@@ -201,18 +203,15 @@ function EmployeeDetail({ id, onClose, onChanged, onEdit }: {
   id: string; onClose: () => void; onChanged: () => void; onEdit: (e: Emp) => void;
 }) {
   const [emp, setEmp] = useState<Emp | null>(null);
-  const [deps, setDeps] = useState<Dep[]>([]);
   const [history, setHistory] = useState<MoneyRow[]>([]);
-  const [cccd, setCccd] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [money, setMoney] = useState({ field: "monthly_salary", newValue: "", effectiveMonth: new Date().toISOString().slice(0, 7) });
-  const [dep, setDep] = useState({ fullName: "", relation: "", birthYear: "", notes: "" });
   const [endDate, setEndDate] = useState("");
 
   const load = useCallback(async () => {
     try {
-      const data = await api<{ employee: Emp; dependents: Dep[]; moneyHistory: MoneyRow[] }>(`/api/employees/${id}`);
-      setEmp(data.employee); setDeps(data.dependents); setHistory(data.moneyHistory);
+      const data = await api<{ employee: Emp; moneyHistory: MoneyRow[] }>(`/api/employees/${id}`);
+      setEmp(data.employee); setHistory(data.moneyHistory);
     } catch (e) { setError((e as Error).message); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
@@ -220,12 +219,6 @@ function EmployeeDetail({ id, onClose, onChanged, onEdit }: {
   if (!emp) return <p>{error ?? "Đang tải hồ sơ…"}</p>;
   const seasonal = emp.laborType === "thoi_vu";
 
-  async function reveal() {
-    try {
-      const data = await api<{ cccd: string | null }>(`/api/employees/${id}/cccd`);
-      setCccd(data.cccd ?? "(chưa lưu)");
-    } catch (e) { setError((e as Error).message); }
-  }
   async function addMoney() {
     try {
       await api(`/api/employees/${id}/money`, { method: "POST", body: JSON.stringify({
@@ -235,20 +228,6 @@ function EmployeeDetail({ id, onClose, onChanged, onEdit }: {
       setMoney((m) => ({ ...m, newValue: "" }));
       await load(); onChanged();
     } catch (e) { setError((e as Error).message); }
-  }
-  async function addDep() {
-    try {
-      await api(`/api/employees/${id}/dependents`, { method: "POST", body: JSON.stringify({
-        fullName: dep.fullName, relation: dep.relation,
-        birthYear: dep.birthYear ? Number(dep.birthYear) : null, notes: dep.notes || null,
-      })});
-      setDep({ fullName: "", relation: "", birthYear: "", notes: "" });
-      await load(); onChanged();
-    } catch (e) { setError((e as Error).message); }
-  }
-  async function removeDep(depId: string) {
-    await api(`/api/employees/${id}/dependents/${depId}`, { method: "DELETE" });
-    await load(); onChanged();
   }
   async function resign() {
     try {
@@ -279,11 +258,8 @@ function EmployeeDetail({ id, onClose, onChanged, onEdit }: {
         <div><dt>Ngày vào làm</dt><dd style={{ margin: 0 }}>{emp.startDate}</dd></div>
         <div><dt>Điện thoại</dt><dd style={{ margin: 0 }}>{emp.phone ?? "—"}</dd></div>
         <div><dt>Ngân hàng</dt><dd style={{ margin: 0 }}>{emp.bankName ?? "—"} · {emp.bankAccount ?? "—"}</dd></div>
-        <div><dt>Số CCCD</dt><dd style={{ margin: 0 }}>
-          {cccd ? <span data-testid="cccd-full">{cccd}</span> : <span>{emp.cccdMasked ?? "—"}</span>}
-          {emp.hasCccd && !cccd && <button className="btn-sm" style={{ marginLeft: 8, padding: "3px 8px" }} onClick={() => void reveal()}>Xem đầy đủ</button>}
-          {cccd && <span style={{ color: "var(--color-muted)", fontSize: 12 }}> (lần xem này đã ghi nhật ký)</span>}
-        </dd></div>
+        <div><dt>Mã số thuế</dt><dd style={{ margin: 0 }}>{emp.taxCode ?? "—"}</dd></div>
+        <div><dt>Số người phụ thuộc</dt><dd style={{ margin: 0 }}>{emp.dependentCount} người (sửa trong form «Sửa hồ sơ»)</dd></div>
         <div><dt>Lương tháng hiện tại</dt><dd className="num" style={{ margin: 0 }}>{fmt(emp.monthlySalary)}</dd></div>
         <div><dt>Đơn giá ngày hiện tại</dt><dd className="num" style={{ margin: 0 }}>{fmt(emp.dailyRate)}</dd></div>
         <div><dt>Căn cứ đóng BH hiện tại</dt><dd className="num" style={{ margin: 0 }}>{seasonal ? "— (thời vụ, không đóng)" : fmt(emp.insuranceBase)}</dd></div>
@@ -315,22 +291,6 @@ function EmployeeDetail({ id, onClose, onChanged, onEdit }: {
         <button className="btn-primary" onClick={() => void addMoney()}>Thêm thay đổi mức</button>
       </div>
       {seasonal && <p style={{ color: "var(--color-muted)", fontSize: 13 }}>Thợ thời vụ: ô căn cứ đóng bảo hiểm bị khóa (không đóng bảo hiểm).</p>}
-
-      <h3>Người phụ thuộc ({deps.length})</h3>
-      <ul style={{ fontSize: 14 }}>
-        {deps.map((d) => (
-          <li key={d.id}>{d.fullName} — {d.relation}{d.birthYear ? `, sinh ${d.birthYear}` : ""}{d.notes ? ` · ${d.notes}` : ""}
-            <button className="btn-sm" style={{ marginLeft: 8, padding: "2px 8px" }} onClick={() => void removeDep(d.id)}>Xóa</button></li>
-        ))}
-        {deps.length === 0 && <li style={{ color: "var(--color-muted)" }}>Chưa có người phụ thuộc.</li>}
-      </ul>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
-        <label>Họ tên<input style={inp} value={dep.fullName} onChange={(e) => setDep({ ...dep, fullName: e.target.value })} /></label>
-        <label>Quan hệ<input style={inp} value={dep.relation} onChange={(e) => setDep({ ...dep, relation: e.target.value })} placeholder="Con / Vợ / Chồng…" /></label>
-        <label>Năm sinh<input style={inp} inputMode="numeric" value={dep.birthYear} onChange={(e) => setDep({ ...dep, birthYear: e.target.value })} /></label>
-        <label>Ghi chú<input style={inp} value={dep.notes} onChange={(e) => setDep({ ...dep, notes: e.target.value })} /></label>
-        <button onClick={() => void addDep()}>Thêm người phụ thuộc</button>
-      </div>
 
       <h3>Trạng thái làm việc</h3>
       {emp.status === "dang_lam" ? (

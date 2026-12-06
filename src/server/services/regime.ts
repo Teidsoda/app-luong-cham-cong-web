@@ -1,58 +1,17 @@
-import { and, asc, desc, eq, lte } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { assertWritable } from "@/server/write-gate";
 import type { DB } from "@/lib/db";
-import { regimeParameters, holidays, auditLogs } from "@/lib/db/schema";
+import { holidays, auditLogs } from "@/lib/db/schema";
 import { convertLunar2Solar, convertSolar2Lunar, solarToISO, addDaysISO } from "@/lib/lunar";
 import { ApiError } from "@/lib/errors";
 import { writeAudit, type Actor } from "@/lib/audit";
 import { currentMonth } from "@/lib/labels";
 
-/** Gia tri hieu luc tai 1 thang: dong muon nhat co effectiveFromMonth <= thang. */
-export async function getParamsAt(db: DB, month: string) {
-  const rows = await db.select().from(regimeParameters)
-    .where(lte(regimeParameters.effectiveFromMonth, month))
-    .orderBy(asc(regimeParameters.paramGroup), asc(regimeParameters.name));
-  const byKey = new Map<string, typeof rows[number]>();
-  for (const r of rows) {
-    const cur = byKey.get(r.paramKey);
-    if (!cur || r.effectiveFromMonth > cur.effectiveFromMonth) byKey.set(r.paramKey, r);
-  }
-  return [...byKey.values()];
-}
-export async function addParamRow(db: DB, actor: Actor, input: {
-  paramKey: string; name: string; paramGroup: string; unit: string;
-  valueNum?: number | null; valueText?: string | null;
-  effectiveFromMonth: string; legalBasis: string; note?: string | null;
-}) {
-  assertWritable(actor);
-  const [dup] = await db.select({ id: regimeParameters.id }).from(regimeParameters)
-    .where(and(eq(regimeParameters.paramKey, input.paramKey),
-      eq(regimeParameters.effectiveFromMonth, input.effectiveFromMonth))).limit(1);
-  if (dup) throw new ApiError(409, "EFFECTIVE_MONTH_EXISTS",
-    `Tham số này đã có dòng hiệu lực từ ${input.effectiveFromMonth} — chọn tháng khác`, "effectiveFromMonth");
-  if (input.unit === "json" && input.valueText) {
-    try { JSON.parse(input.valueText); } catch {
-      throw new ApiError(422, "INVALID_JSON", "Giá trị JSON không hợp lệ", "valueText");
-    }
-  }
-  const [row] = await db.insert(regimeParameters).values({
-    paramKey: input.paramKey, name: input.name, paramGroup: input.paramGroup, unit: input.unit,
-    valueNum: input.valueNum ?? null, valueText: input.valueText ?? null,
-    effectiveFromMonth: input.effectiveFromMonth, legalBasis: input.legalBasis,
-    note: input.note ?? null, createdBy: actor.username,
-  }).returning();
-  await writeAudit(db, actor, "REGIME_PARAM_ADD", "regime_parameter", row.id, input.name, {
-    paramKey: input.paramKey, valueNum: row.valueNum, valueText: row.valueText,
-    effectiveFromMonth: input.effectiveFromMonth, legalBasis: input.legalBasis,
-  });
-  return row;
-}
-
-export async function paramHistory(db: DB, paramKey: string) {
-  return db.select().from(regimeParameters)
-    .where(eq(regimeParameters.paramKey, paramKey))
-    .orderBy(desc(regimeParameters.effectiveFromMonth));
-}
+/**
+ * File nay chi con LICH LE (Thay doi so 3): tham so tinh luong da chuyen sang
+ * "Cai dat gia tri hien hanh" o services/calc-settings.ts; bang
+ * regime_parameters cu giu nguyen trong DB lam ho so lich su, khong con doc.
+ */
 
 /**
  * Khung le mac dinh 11 ngay theo Dieu 112 BLLD 2019 (CHI-TIET-TAB-CHE-DO):

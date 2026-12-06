@@ -3,7 +3,7 @@ import { requireUser } from "@/lib/session";
 import { errorResponse, ApiError } from "@/lib/errors";
 import { parseBody } from "@/lib/api-helpers";
 import { employeeUpdateSchema } from "@/lib/schemas";
-import { getEmployeeOrThrow, toEmployeeView, updateEmployee, listDependents, listMoneyHistory } from "@/server/services/employees";
+import { getEmployeeOrThrow, toEmployeeView, updateEmployee, listMoneyHistory } from "@/server/services/employees";
 import { currentMonth } from "@/lib/labels";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +18,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const view = await toEmployeeView(db, e, month);
     return Response.json({
       employee: view,
-      dependents: await listDependents(db, id),
       moneyHistory: await listMoneyHistory(db, id),
     });
   } catch (e) { return errorResponse(e); }

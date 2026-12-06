@@ -4,9 +4,10 @@ import { eq } from "drizzle-orm";
 import { auditLogs, employees } from "@/lib/db/schema";
 import {
   createEmployee, updateEmployee, changeMoney, getMoneyAt, changeStatus,
-  revealCccd, addDependent, listDependents, listEmployees, getEmployeeOrThrow,
+  listEmployees, getEmployeeOrThrow,
 } from "@/server/services/employees";
-import { getParamsAt, addParamRow, addHoliday, listHolidays } from "@/server/services/regime";
+import { addHoliday, listHolidays } from "@/server/services/regime";
+import { getCalcSettings, updateCalcSettings } from "@/server/services/calc-settings";
 import { createUser, listUsers } from "@/server/services/users";
 
 const admin = { username: "quantri", role: "admin" };
@@ -98,15 +99,15 @@ describe("Nhan vien (buoc c) — tieu chi dong cua brief", () => {
       .rejects.toMatchObject({ code: "EFFECTIVE_MONTH_EXISTS" });
   });
 
-  it("nguoi phu thuoc: luu danh sach, ho so chi hien so luong khop danh sach", async () => {
+  it("nguoi phu thuoc chi la CON SO (Thay doi so 3): khai bao bao nhieu, ho so hien bay nhieu; so am/bi loai", async () => {
     const rows = await db.select().from(employees).where(eq(employees.code, "NV02"));
     const id = rows[0].id;
-    await addDependent(db, accountant, id, { fullName: "Trần Văn Con", relation: "Con", birthYear: 2018 });
-    await addDependent(db, accountant, id, { fullName: "Trần Thị Vợ", relation: "Vợ", birthYear: 1995 });
-    const list = await listDependents(db, id);
-    expect(list).toHaveLength(2);
+    await updateEmployee(db, accountant, id, { dependentsCount: 2 });
     const view = (await listEmployees(db, { status: "tat_ca" })).find((x) => x.id === id);
     expect(view?.dependentCount).toBe(2);
+    await expect(updateEmployee(db, accountant, id, { dependentsCount: 31 }))
+      .rejects.toMatchObject({ code: "INVALID_DEPENDENTS" });
+    await updateEmployee(db, accountant, id, { dependentsCount: 0 });
   });
 
   it("doc ho so theo id (duong GET chi tiet) khong loi uuid", async () => {
@@ -131,51 +132,52 @@ describe("Nhan vien (buoc c) — tieu chi dong cua brief", () => {
     expect(await auditCount("EMPLOYEE_UPDATE")).toBe(before + 1);
   });
 
-  it("xem CCCD day du ghi nhat ky; danh sach chi thay dang che", async () => {
+  it("ho so GON (Thay doi so 3): co ma so thue, khong con truong CCCD", async () => {
     const e = await createEmployee(db, admin, {
-      fullName: "Có CCCD E", laborType: "van_phong", position: "ky_su", payType: "luong_thang",
+      fullName: "Có MST E", laborType: "van_phong", position: "ky_su", payType: "luong_thang",
       startDate: "2026-01-01", monthlySalary: 9000000, insuranceBase: 6000000,
-      cccd: "079123456789", moneyEffectiveMonth: "2026-01", confirmWarnings: true,
+      taxCode: "0123456789", dependentsCount: 1,
+      moneyEffectiveMonth: "2026-01", confirmWarnings: true,
     });
-    expect(e.cccdMasked).toBe("*********789");
-    expect(JSON.stringify(e)).not.toContain("079123456789");
-    const before = await auditCount("EMPLOYEE_VIEW_CCCD");
-    const full = await revealCccd(db, accountant, e.id);
-    expect(full.cccd).toBe("079123456789");
-    expect(await auditCount("EMPLOYEE_VIEW_CCCD")).toBe(before + 1);
+    expect(e.taxCode).toBe("0123456789");
+    expect(e.dependentCount).toBe(1);
+    expect("cccdMasked" in e).toBe(false);
+    expect("hasCccd" in e).toBe(false);
+    const [row] = await db.select().from(employees).where(eq(employees.id, e.id));
+    expect(row.taxCode).toBe("0123456789");
+    expect(row.dependentsCount).toBe(1);
   });
 });
 
-describe("Che do (buoc d)", () => {
-  it("them dong hieu luc tu thang sau: thang nay khong doi, thang sau dung gia tri moi", async () => {
-    const atNov = await getParamsAt(db, "2026-11");
-    const bhyt = atNov.find((p) => p.paramKey === "bhyt_employee");
-    expect(bhyt?.valueNum).toBe(1.5);
-    expect(bhyt?.legalBasis).toContain("BHYT");
-    await addParamRow(db, admin, {
-      paramKey: "bhyt_employee", name: bhyt!.name, paramGroup: "Bảo hiểm", unit: "percent",
-      valueNum: 2, effectiveFromMonth: "2026-12", legalBasis: "Văn bản kiểm chứng (test)",
-    });
-    const nov2 = await getParamsAt(db, "2026-11");
-    const dec = await getParamsAt(db, "2026-12");
-    expect(nov2.find((p) => p.paramKey === "bhyt_employee")?.valueNum).toBe(1.5);
-    expect(dec.find((p) => p.paramKey === "bhyt_employee")?.valueNum).toBe(2);
+describe("Cai dat gia tri hien hanh (buoc d — Thay doi so 3)", () => {
+  it("gia tri mac dinh dung SPEC-KHUNG-TINH-MOI: cong chuan 26, giam tru 15,5tr/6,2tr, tong ti le cong ty 21,5%", async () => {
+    const st = await getCalcSettings(db);
+    expect(st.standardWorkdays).toBe(26);
+    expect(st.hoursPerDay).toBe(8);
+    expect(st.otCoefficient).toBe(1.5);
+    expect(st.weeklyRestDay).toBe(0);
+    expect(st.baseSalary).toBe(2340000);
+    expect(st.regionalMinWage).toBe(5310000);
+    expect(st.personalDeduction).toBe(15500000);
+    expect(st.dependentDeduction).toBe(6200000);
+    expect(st.annualLeaveDays).toBe(12);
+    expect(st.bhxhComp + st.bhytComp + st.bhtnComp).toBeCloseTo(21.5, 5);
+    expect(st.bhxhEmp + st.bhytEmp + st.bhtnEmp).toBeCloseTo(10.5, 5);
+    expect(st.unionRate).toBe(2);
+    expect(st.brackets).toHaveLength(5);
+    expect(st.brackets[4].upTo).toBeNull();
   });
 
-  it("moi tham so deu co can cu van ban va moc hieu luc; giam tru 2025/2026 tach dung", async () => {
-    const params = await getParamsAt(db, "2026-11");
-    for (const p of params) {
-      expect(p.legalBasis.length).toBeGreaterThan(0);
-      expect(p.effectiveFromMonth).toMatch(/^\d{4}-\d{2}$/);
-    }
-    const y2025 = await getParamsAt(db, "2025-06");
-    const y2026 = await getParamsAt(db, "2026-06");
-    expect(y2025.find((p) => p.paramKey === "pit_personal_deduction")?.valueNum).toBe(11000000);
-    expect(y2026.find((p) => p.paramKey === "pit_personal_deduction")?.valueNum).toBe(15500000);
-    expect(y2026.find((p) => p.paramKey === "pit_dependent_deduction")?.valueNum).toBe(6200000);
-    const totals = params.filter((p) => ["bhxh_company", "bhyt_company", "bhtn_company"].includes(p.paramKey))
-      .reduce((s, p) => s + (p.valueNum ?? 0), 0);
-    expect(totals).toBe(21.5);
+  it("sua la ap dung NGAY (khong con hieu luc theo thang) + ghi nhat ky; tai khoan chi-xem bi chan o tang service", async () => {
+    const before = await auditCount("CALC_SETTINGS_UPDATE");
+    const updated = await updateCalcSettings(db, admin, { bhytEmp: 2 });
+    expect(updated.bhytEmp).toBe(2);
+    const again = await getCalcSettings(db);
+    expect(again.bhytEmp).toBe(2); // doc lai lan nao cung ra gia tri moi — mot gia tri hien hanh duy nhat
+    expect(await auditCount("CALC_SETTINGS_UPDATE")).toBe(before + 1);
+    await expect(updateCalcSettings(db, { username: "xemthu", role: "accountant", viewOnly: true }, { bhytEmp: 3 }))
+      .rejects.toMatchObject({ code: "ACCOUNT_VIEW_ONLY" });
+    await updateCalcSettings(db, admin, { bhytEmp: 1.5 }); // tra lai mac dinh cho cac ca sau
   });
 
   it("lich le theo nam: them va liet ke dung nam", async () => {
@@ -207,18 +209,11 @@ describe("Sao luu / khoi phuc JSON trong app (SPEC-WEB Muc 5)", () => {
   });
 });
 
-describe("Hai tham so Kien truc su cap so (28/11/2026)", () => {
-  it("luong co so va luong toi thieu vung dung theo moc hieu luc; tran do app tu suy, khong ghi cung", async () => {
-    const at2025 = await getParamsAt(db, "2025-06");
-    expect(at2025.find((p) => p.paramKey === "base_salary")?.valueNum).toBe(2340000);
-    expect(at2025.find((p) => p.paramKey === "regional_min_wage")?.valueNum).toBe(4960000);
-    const at2026 = await getParamsAt(db, "2026-08");
-    const base = at2026.find((p) => p.paramKey === "base_salary")?.valueNum ?? 0;
-    const minW = at2026.find((p) => p.paramKey === "regional_min_wage")?.valueNum ?? 0;
-    expect(base).toBe(2530000);
-    expect(minW).toBe(5310000);
-    // Tran suy ra tai hien hanh dung so Kien truc su doi chieu: 20 x co so / 20 x toi thieu vung
-    expect(base * 20).toBe(50600000);
-    expect(minW * 20).toBe(106200000);
+describe("Tran bao hiem tu suy tu Cai dat (khong ghi cung)", () => {
+  it("20 x luong co so = 46.800.000 (tran BHXH/BHYT); 20 x luong toi thieu vung = 106.200.000 (tran BHTN)", async () => {
+    const fresh = await createTestDb(true);
+    const st = await getCalcSettings(fresh);
+    expect(st.baseSalary * 20).toBe(46800000);
+    expect(st.regionalMinWage * 20).toBe(106200000);
   });
 });

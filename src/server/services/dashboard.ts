@@ -17,7 +17,9 @@ export interface MonthCost { month: string; tongThuNhap: number; baoHiemCty: num
 
 function monthCost(month: string, slips: SlipData[]): MonthCost {
   const tongThuNhap = slips.reduce((s, x) => s + x.lines.tongThuNhap, 0);
-  const baoHiemCty = slips.reduce((s, x) => s + x.lines.baoHiemCty, 0);
+  // Chi phi cong ty phai tra them = BH cong ty + kinh phi cong doan (SPEC-KHUNG-TINH-MOI Muc 3.10).
+  // Phieu dong bang o dinh dang khung cu (chi con trong du lieu thu) chua co congDoanCty — coi nhu 0.
+  const baoHiemCty = slips.reduce((s, x) => s + x.lines.baoHiemCty + (x.lines.congDoanCty ?? 0), 0);
   return {
     month, tongThuNhap, baoHiemCty, totalCost: tongThuNhap + baoHiemCty,
     thucLanh: slips.reduce((s, x) => s + x.lines.thucLanh, 0),

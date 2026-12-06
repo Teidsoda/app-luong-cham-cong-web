@@ -155,3 +155,28 @@ ghi rõ "Thay thế QĐ-[số]"; không sửa lặng lẽ mục cũ.)
   lưu tự động hằng ngày ở tầng vận hành (dựng ở Lát W3).
 - **Trạng thái:** ĐÃ THI CÔNG ở Lát W1 (migration 0004: users.view_only + bảng app_settings);
   nghiệm thu của lát theo SPEC-WEB Mục 8.
+
+## QĐ-10 — Thay đổi số 3: khung tính + trình bày theo bản mẫu Phong Excel, giữ khoản DNME có thật (05/12/2026)
+
+- **Nguồn:** Quyết định thay đổi số 3 của anh Đạt (duyệt từng phần + chốt tổng hợp 05/12/2026) —
+  văn bản: ~/workspace/app-luong-cham-cong/THAY-DOI-SO-3.md + SPEC-KHUNG-TINH-MOI.md (hiệu lực
+  cùng quyết định). Quan hệ với QĐ-09: nền web GIỮ NGUYÊN (Vercel/Turso, tài khoản, cổng
+  chỉ-xem, nhật ký) — chỉ thay nghiệp vụ bên trong.
+- **Thay thế:** khung tính của CHI-TIET-TAB-TINH-LUONG (mô hình ngày công duy nhất:
+  đơn giá ngày × hl, hl = lv + P + L · phụ cấp cộng thẳng theo tháng, gộp chịu thuế/không
+  chịu thuế · tăng ca MỘT hệ số, phần (hệ số − 1) miễn thuế · nghỉ không lương ≥ 14 ngày
+  thì không đóng BH cả hai phía) · cơ chế tham số của CHI-TIET-TAB-CHE-DO (một màn Cài đặt
+  giá trị hiện hành, sửa áp dụng ngay; bỏ hiệu lực theo tháng + cột căn cứ) · danh mục trường
+  của CHI-TIET-MUC-NHAN-VIEN (bỏ CCCD, người phụ thuộc chỉ giữ con số, thêm mã số thuế) ·
+  mẫu phiếu của CHI-TIET-TAB-BANG-LUONG (theo Mục 5 SPEC mới) · bố cục CHI-TIET-DASHBOARD
+  (Phần 8 quyết định). Bộ ca số khóa khung cũ + tổng kỳ 11/2026 50.936.538đ HẾT vai trò đáp
+  án (hồ sơ lịch sử GĐ1/W1/W2); đáp án nghiệm thu mới = 3 ca A/B/C ở Mục 7 SPEC mới.
+- **Giữ nguyên:** 3 cơ chế đặc thù DNME (ngày 0 ăn hạn phép 12 ngày theo thứ tự thời gian ·
+  tạm ứng vượt thành nợ trừ kỳ sau, thực lãnh tối thiểu 0 · thưởng Tết đợt riêng, thuế cộng
+  vào tháng trả) · chờ việc 50% theo ngày · trực đêm ×1,5 · quy trình chốt kỳ/đóng băng ·
+  import Excel BCC · xuất PDF/ảnh/Excel · nhật ký xem phiếu · 4 khoản phụ cấp làm dữ liệu.
+- **Trạng thái:** ĐÃ THI CÔNG gói ĐK-1 (lõi tính) — migration 0005 (bỏ cột cccd + bảng
+  dependents, đếm ngược số phụ thuộc vào cột dependents_count, thêm tax_code); tham số tính
+  chuyển sang bảng app_settings (tiền tố calc.) qua service calc-settings; bảng
+  regime_parameters giữ nguyên trong DB làm hồ sơ lịch sử, không còn được đọc. Gói ĐK-2
+  (trình bày phiếu + Dashboard) làm tiếp theo phiếu.

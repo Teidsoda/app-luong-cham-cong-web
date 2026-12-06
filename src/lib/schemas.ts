@@ -31,7 +31,8 @@ export const employeeCreateSchema = z.object({
   address: z.string().trim().max(300).nullish(),
   bankName: z.string().trim().max(100).nullish(),
   bankAccount: z.string().trim().max(50).nullish(),
-  cccd: z.string().trim().max(20).nullish(),
+  taxCode: z.string().trim().max(20).nullish(),
+  dependentsCount: z.number().int().min(0).max(30).optional(),
   startDate: dateStr,
   notes: z.string().trim().max(1000).nullish(),
   // Muc tien ban dau + thang hieu luc cua chung (mac dinh = thang vao lam)
@@ -52,7 +53,8 @@ export const employeeUpdateSchema = z.object({
   address: z.string().trim().max(300).nullish(),
   bankName: z.string().trim().max(100).nullish(),
   bankAccount: z.string().trim().max(50).nullish(),
-  cccd: z.string().trim().max(20).nullish(),
+  taxCode: z.string().trim().max(20).nullish(),
+  dependentsCount: z.number().int().min(0).max(30).optional(),
   startDate: dateStr.optional(),
   notes: z.string().trim().max(1000).nullish(),
   confirmWarnings: z.boolean().optional(),
@@ -64,28 +66,21 @@ export const moneyChangeSchema = z.object({
   effectiveMonth: monthSchema,
 });
 
-export const dependentSchema = z.object({
-  fullName: z.string().trim().min(1, "Thiếu họ tên người phụ thuộc").max(100),
-  relation: z.string().trim().min(1, "Thiếu quan hệ").max(50),
-  birthYear: z.number().int().min(1900).max(2100).nullish(),
-  notes: z.string().trim().max(500).nullish(),
-});
-
 export const statusChangeSchema = z.object({
   status: z.enum(["dang_lam", "da_nghi"]),
   endDate: dateStr.nullish(),
 });
 
-export const paramCreateSchema = z.object({
-  paramKey: z.string().trim().min(1).max(80),
-  name: z.string().trim().min(1).max(200),
-  paramGroup: z.string().trim().min(1).max(100),
-  unit: z.enum(["percent", "vnd", "days", "multiplier", "json", "flag"]),
-  valueNum: z.number().nullish(),
-  valueText: z.string().max(5000).nullish(),
-  effectiveFromMonth: monthSchema,
-  legalBasis: z.string().trim().min(1, "Thiếu căn cứ văn bản").max(1000),
-  note: z.string().trim().max(1000).nullish(),
+export const calcSettingsSchema = z.object({
+  standardWorkdays: z.number().optional(), hoursPerDay: z.number().optional(),
+  otCoefficient: z.number().optional(), weeklyRestDay: z.number().int().optional(),
+  baseSalary: z.number().optional(), regionalMinWage: z.number().optional(),
+  bhxhEmp: z.number().optional(), bhytEmp: z.number().optional(), bhtnEmp: z.number().optional(),
+  bhxhComp: z.number().optional(), bhytComp: z.number().optional(), bhtnComp: z.number().optional(),
+  unionRate: z.number().optional(),
+  personalDeduction: z.number().optional(), dependentDeduction: z.number().optional(),
+  annualLeaveDays: z.number().optional(),
+  brackets: z.array(z.object({ upTo: z.number().positive().nullable(), rate: z.number().min(0).max(100) })).optional(),
 });
 
 export const holidayCreateSchema = z.object({

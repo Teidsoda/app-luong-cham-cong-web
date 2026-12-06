@@ -1,41 +1,33 @@
 import { and, asc, desc, eq, lt } from "drizzle-orm";
 import type { DB } from "@/lib/db";
 import {
-  employees, dependents, attendanceEntries, payrollPeriods, payrollEntries, payrollSlips,
+  employees, attendanceEntries, payrollPeriods, payrollEntries, payrollSlips,
   tetBonusRounds, tetBonusItems,
 } from "@/lib/db/schema";
 import { ApiError } from "@/lib/errors";
 import { writeAudit, type Actor } from "@/lib/audit";
 import { assertWritable } from "@/server/write-gate";
-import { getParamsAt } from "./regime";
+import { getCalcSettings, type CalcSettings, type PitBracket } from "./calc-settings";
 import { getMoneyAt } from "./employees";
 import {
   holidaySetOfYear, summarizeEntries, computeLeaveAllocation, dayKind, setMonthLocked,
 } from "./attendance";
 import { resolveAllowances } from "./allowance";
 
+export type { PitBracket };
+
 /**
- * Tinh luong DNME (CHI-TIET-TAB-TINH-LUONG da khoa).
- * Nguyen tac: so trung gian KHONG lam tron; moi dong tien tren phieu lam tron den dong.
- * Moi tham so (ti le BH, tran, giam tru, bieu thue, he so) doc tu tab Che do — khong so cung.
+ * Tinh luong — KHUNG TINH MOI (Thay doi so 3, SPEC-KHUNG-TINH-MOI Muc 2+3):
+ * MOT mo hinh ngay cong cho moi nguoi: luong co ban / cong chuan x cong huong
+ * luong (hl = lv + P + L). Phu cap cong thang thang, khong chia theo ngay cong.
+ * Tang ca MOT he so duy nhat tu Cai dat; phan (he so - 1) mien thue.
+ * Cho viec 50% theo ngay · truc dem x1,5 (dinh nghia DNME da khoa).
+ * Nghi khong luong >= 14 ngay/thang hoac can cu BH = 0 -> thang do KHONG dong
+ * bao hiem ca hai phia. Moi tham so doc tu Cai dat gia tri hien hanh.
+ * Nguyen tac lam tron: moi DONG TIEN tren phieu lam tron den dong.
  */
 
-export interface PitBracket { upTo: number | null; rate: number }
-
-export interface PayrollParams {
-  standardWorkdays: number;
-  otWeekdayRate: number; otSundayRate: number; otHolidayRate: number;
-  waitingRate: number; nightRate: number;
-  bhxhEmp: number; bhytEmp: number; bhtnEmp: number;
-  bhxhComp: number; bhytComp: number; bhtnComp: number;
-  capBhxhBhyt: number; // 20 x luong co so (tu suy, khong ghi cung)
-  capBhtn: number;      // 20 x luong toi thieu vung (tu suy)
-  personalDeduction: number; dependentDeduction: number;
-  brackets: PitBracket[];
-  mealCap: number;
-}
-
-/** Thue luy tien tung phan. Ca khoa: 20.000.000 voi bieu 2026 -> 1.500.000. */
+/** Thue luy tien tung phan theo bieu o Cai dat. */
 export function calcPit(taxableIncome: number, brackets: PitBracket[]): number {
   if (taxableIncome <= 0) return 0;
   let tax = 0;
@@ -50,6 +42,8 @@ export function calcPit(taxableIncome: number, brackets: PitBracket[]): number {
   return tax;
 }
 
+export type AllowanceGroup = "chiu_thue" | "khong_thue";
+
 export interface SlipInputs {
   payType: "luong_thang" | "cong_nhat";
   laborType: string;
@@ -57,119 +51,107 @@ export interface SlipInputs {
   dailyRate: number | null;
   insuranceBase: number | null;
   dependentsCount: number;
-  W: number; S: number; H: number; P: number; U: number;
-  halfShortfall: number;
-  paidHolidaysNotWorked: number;
-  otNormal: number; otSunday: number; otHoliday: number;
+  lv: number;   // cong di lam thuc te (gom lam chu nhat + lam le)
+  P: number;    // ngay 0 trong han phep (huong luong)
+  kl: number;   // ngay 0 vuot han phep (khong luong)
+  L: number;    // ngay le huong luong (le vao ngay lam viec, khong di lam)
+  otHours: number;
   waitingDays: number; nightHours: number;
-  allowances: {
-    code: string; name: string; monthlyAmount: number;
-    taxable: boolean; mealCapApplies: boolean; inInsuranceBase: boolean;
-  }[];
+  allowances: { code: string; name: string; monthlyAmount: number; group: AllowanceGroup }[];
   bonus: number;
   otherDeductions: number;
   advancesTotal: number; // tam ung trong ky + no chuyen tu ky truoc
   advanceDebtIn: number;
-  tetBonusInMonth: number; // thuong Tet tra trong thang nay — chi cong vao thu nhap tinh thue, tra rieng bang phieu Tet
+  tetBonusInMonth: number; // thuong Tet tra trong thang — cong vao thu nhap tinh thue, tra rieng bang phieu Tet
+  // Anh chup Cai dat tai thoi diem tinh (phieu dong bang mang theo de giai trinh)
+  standardWorkdays: number; hoursPerDay: number; otCoefficient: number;
+  bhxhEmp: number; bhytEmp: number; bhtnEmp: number;
+  // Ti le phan cong ty — anh chup de phieu giai trinh khung «Phan doanh nghiep dong» (Muc 5);
+  // tuy chon vi phieu dong bang o cac ban truoc chua co cac truong nay.
+  bhxhComp?: number; bhytComp?: number; bhtnComp?: number; unionRate?: number;
+  personalDeduction: number; dependentDeduction: number;
+  // Chi do bo chuyen doi luc doc (slip-model) danh dau: phieu dong bang o DINH DANG
+  // KHUNG CU (truoc Thay doi so 3) da duoc chuan hoa de hien thi — xem Delta DK-2-D1.
+  legacyFormat?: boolean;
 }
 
 export interface SlipData {
   employeeId: string; code: string; fullName: string;
   payType: string; laborType: string;
-  inputs: Omit<SlipInputs, "allowances" | "bonus" | "otherDeductions" | "advancesTotal" | "advanceDebtIn"> & {
-    allowances: SlipInputs["allowances"];
-  };
+  inputs: SlipInputs;
   lines: SlipLines;
 }
 
 export interface SlipLines {
-  congChinh: number; tienPhep: number; tienLeKhongDiLam: number;
-  congThemChuNhat: number; congThemLe: number; luongChinh: number;
-  tangCa: number; choViec: number; trucDem: number;
-  allowances: { code: string; name: string; monthlyAmount: number; amount: number }[];
-  phuCapTong: number; thuong: number; tongThuNhap: number;
+  luongCong: number;
+  phuCapChiuThue: number; phuCapKhongThue: number;
+  allowances: { code: string; name: string; monthlyAmount: number; group: AllowanceGroup }[];
+  tienTangCa: number; tangCaMienThue: number;
+  choViec: number; trucDem: number;
+  thuong: number; tongThuNhap: number; // A
+  insured: boolean;
   bhxhNld: number; bhytNld: number; bhtnNld: number; baoHiemNld: number;
-  bhxhCty: number; bhytCty: number; bhtnCty: number; baoHiemCty: number;
-  thueTncn: number;
+  bhxhCty: number; bhytCty: number; bhtnCty: number; congDoanCty: number; baoHiemCty: number;
+  tongChiPhiCongTy: number; // A + BH cong ty + cong doan
+  thuNhapChiuThue: number; thuNhapTinhThue: number; thueTncn: number;
   tamUngNoDauKy: number; tamUngKyNay: number; tamUngApDung: number;
   thuongTetTrongThang: number;
   khauTruKhac: number; thucLanh: number; tamUngNoCuoiKy: number;
 }
 
 const R = (n: number) => Math.round(n);
+const WAITING_RATE = 0.5;  // cho viec: 50% luong ngay (dinh nghia DNME da khoa)
+const NIGHT_RATE = 1.5;    // truc dem: don gia gio x gio x 1,5 (da khoa)
+const CAP_MULTIPLIER = 20; // tran BH = 20 lan muc goc (SPEC Muc 3.7)
 
-/** Ham tinh thuan: so vao -> phieu. 7 ca so khoa cua ban chi tiet kiem o day. */
+/** Ham tinh thuan: so vao -> phieu. 3 ca so nghiem thu A/B/C o SPEC-KHUNG-TINH-MOI Muc 7. */
 export function calcSlip(
   meta: { employeeId: string; code: string; fullName: string },
   inp: SlipInputs,
-  p: PayrollParams,
+  s: CalcSettings,
 ): SlipData {
-  const std = p.standardWorkdays;
+  const std = s.standardWorkdays;
   const dailyWage = inp.payType === "cong_nhat"
     ? (inp.dailyRate ?? 0)
     : (inp.monthlySalary ?? 0) / std;
-  const hourly = dailyWage / 8;
-  const actualDays = inp.W + inp.S + inp.H;
+  const hourly = dailyWage / s.hoursPerDay;
+  const hl = inp.lv + inp.P + inp.L;
 
-  let congChinh = 0, tienPhep = 0, tienLe = 0, congThemCN = 0, congThemLe = 0;
-  if (inp.payType === "cong_nhat") {
-    congChinh = dailyWage * (inp.W + inp.S * (p.otSundayRate / 100) + inp.H * (p.otHolidayRate / 100));
-    tienPhep = dailyWage * inp.P;
-    tienLe = dailyWage * inp.paidHolidaysNotWorked;
-  } else {
-    const truNgay = ((inp.monthlySalary ?? 0) / std) * (inp.U + inp.halfShortfall);
-    congChinh = (inp.monthlySalary ?? 0) - truNgay;
-    congThemCN = dailyWage * inp.S * (p.otSundayRate / 100);
-    congThemLe = dailyWage * inp.H * (p.otHolidayRate / 100);
-  }
-  const luongChinh = congChinh + tienPhep + tienLe + congThemCN + congThemLe;
+  const luongCong = R(dailyWage * hl);
+  const phuCapChiuThue = inp.allowances
+    .filter((a) => a.group === "chiu_thue").reduce((sum, a) => sum + a.monthlyAmount, 0);
+  const phuCapKhongThue = inp.allowances
+    .filter((a) => a.group === "khong_thue").reduce((sum, a) => sum + a.monthlyAmount, 0);
+  const tienTangCa = R(hourly * inp.otHours * s.otCoefficient);
+  const tangCaMienThue = R(hourly * inp.otHours * (s.otCoefficient - 1));
+  const choViec = R(inp.waitingDays * dailyWage * WAITING_RATE);
+  const trucDem = R(hourly * inp.nightHours * NIGHT_RATE);
+  const thuong = R(inp.bonus);
+  const tongThuNhap = luongCong + phuCapChiuThue + phuCapKhongThue
+    + tienTangCa + choViec + trucDem + thuong;
 
-  const tangCa = hourly * (
-    inp.otNormal * (p.otWeekdayRate / 100)
-    + inp.otSunday * (p.otSundayRate / 100)
-    + inp.otHoliday * (p.otHolidayRate / 100)
-  );
-  const choViec = inp.waitingDays * dailyWage * (p.waitingRate / 100);
-  const trucDem = hourly * inp.nightHours * (p.nightRate / 100);
-
-  // Phu cap: (tien thang / ngay chuan) x ngay cong thuc te — ca 4 khoan cung co che
-  const allowanceLines = inp.allowances.map((a) => ({
-    code: a.code, name: a.name, monthlyAmount: a.monthlyAmount,
-    amount: R((a.monthlyAmount / std) * actualDays),
-    rawAmount: (a.monthlyAmount / std) * actualDays,
-  }));
-  const phuCapTong = allowanceLines.reduce((s, a) => s + a.amount, 0);
-
-  // Bao hiem: chi chinh thuc/van phong co can cu; tran tu suy tu tham so
-  const insured = inp.laborType !== "thoi_vu" && inp.insuranceBase !== null;
-  const baseForInsurance = insured
-    ? (inp.insuranceBase ?? 0) + inp.allowances
-      .filter((a) => a.inInsuranceBase)
-      .reduce((s, a) => s + (a.monthlyAmount / std) * actualDays, 0)
-    : 0;
-  const cappedSS = Math.min(baseForInsurance, p.capBhxhBhyt);
-  const cappedBhtn = Math.min(baseForInsurance, p.capBhtn);
-  const bhxhNld = insured ? R(cappedSS * (p.bhxhEmp / 100)) : 0;
-  const bhytNld = insured ? R(cappedSS * (p.bhytEmp / 100)) : 0;
-  const bhtnNld = insured ? R(cappedBhtn * (p.bhtnEmp / 100)) : 0;
+  // Bao hiem: nghi khong luong >= 14 ngay hoac can cu = 0 -> khong dong ca hai phia
+  const base = inp.insuranceBase ?? 0;
+  const insured = base > 0 && inp.kl < 14;
+  const cappedSS = Math.min(base, CAP_MULTIPLIER * s.baseSalary);
+  const cappedBhtn = Math.min(base, CAP_MULTIPLIER * s.regionalMinWage);
+  const bhxhNld = insured ? R(cappedSS * (s.bhxhEmp / 100)) : 0;
+  const bhytNld = insured ? R(cappedSS * (s.bhytEmp / 100)) : 0;
+  const bhtnNld = insured ? R(cappedBhtn * (s.bhtnEmp / 100)) : 0;
   const baoHiemNld = bhxhNld + bhytNld + bhtnNld;
-  const bhxhCty = insured ? R(cappedSS * (p.bhxhComp / 100)) : 0;
-  const bhytCty = insured ? R(cappedSS * (p.bhytComp / 100)) : 0;
-  const bhtnCty = insured ? R(cappedBhtn * (p.bhtnComp / 100)) : 0;
+  const bhxhCty = insured ? R(cappedSS * (s.bhxhComp / 100)) : 0;
+  const bhytCty = insured ? R(cappedSS * (s.bhytComp / 100)) : 0;
+  const bhtnCty = insured ? R(cappedBhtn * (s.bhtnComp / 100)) : 0;
   const baoHiemCty = bhxhCty + bhytCty + bhtnCty;
+  const congDoanCty = insured ? R(cappedSS * (s.unionRate / 100)) : 0;
 
-  // Thue TNCN: an trua chi tinh phan vuot han muc; cac khoan tat co chiu thue thi khong vao
-  const taxableAllowances = inp.allowances.reduce((s, a) => {
-    const raw = (a.monthlyAmount / std) * actualDays;
-    if (a.mealCapApplies) return s + Math.max(0, raw - p.mealCap);
-    return s + (a.taxable ? raw : 0);
-  }, 0);
-  const taxableIncomeRaw = luongChinh + tangCa + choViec + trucDem + taxableAllowances + inp.bonus + inp.tetBonusInMonth - baoHiemNld;
-  const taxIncome = taxableIncomeRaw - p.personalDeduction - p.dependentDeduction * inp.dependentsCount;
-  const thueTncn = R(calcPit(taxIncome, p.brackets));
+  // Thue TNCN (thuong Tet tra trong thang cong vao thu nhap tinh thue cua thang)
+  const thuNhapChiuThue = tongThuNhap + R(inp.tetBonusInMonth) - phuCapKhongThue - tangCaMienThue;
+  const thuNhapTinhThue = Math.max(0,
+    thuNhapChiuThue - baoHiemNld - s.personalDeduction - s.dependentDeduction * inp.dependentsCount);
+  const thueTncn = R(calcPit(thuNhapTinhThue, s.brackets));
 
-  // Tong hop: cac dong da lam tron; thuc lanh khong am; tam ung vuot thanh no ky sau
-  const tongThuNhap = R(luongChinh) + R(tangCa) + R(choViec) + R(trucDem) + phuCapTong + R(inp.bonus);
+  // Tong hop: thuc lanh khong am; tam ung vuot thanh no ky sau
   const sauTru = tongThuNhap - baoHiemNld - thueTncn - R(inp.otherDeductions);
   const tamUngApDung = Math.min(Math.max(sauTru, 0), inp.advancesTotal);
   const thucLanh = Math.max(sauTru, 0) - tamUngApDung;
@@ -178,77 +160,23 @@ export function calcSlip(
   return {
     employeeId: meta.employeeId, code: meta.code, fullName: meta.fullName,
     payType: inp.payType, laborType: inp.laborType,
-    inputs: {
-      payType: inp.payType, laborType: inp.laborType,
-      monthlySalary: inp.monthlySalary, dailyRate: inp.dailyRate, insuranceBase: inp.insuranceBase,
-      dependentsCount: inp.dependentsCount,
-      W: inp.W, S: inp.S, H: inp.H, P: inp.P, U: inp.U,
-      halfShortfall: inp.halfShortfall, paidHolidaysNotWorked: inp.paidHolidaysNotWorked,
-      otNormal: inp.otNormal, otSunday: inp.otSunday, otHoliday: inp.otHoliday,
-      waitingDays: inp.waitingDays, nightHours: inp.nightHours,
-      allowances: inp.allowances, tetBonusInMonth: inp.tetBonusInMonth,
-    },
+    inputs: inp,
     lines: {
-      congChinh: R(congChinh), tienPhep: R(tienPhep), tienLeKhongDiLam: R(tienLe),
-      congThemChuNhat: R(congThemCN), congThemLe: R(congThemLe),
-      luongChinh: R(luongChinh),
-      tangCa: R(tangCa), choViec: R(choViec), trucDem: R(trucDem),
-      allowances: allowanceLines.map(({ code, name, monthlyAmount, amount }) => ({ code, name, monthlyAmount, amount })),
-      phuCapTong, thuong: R(inp.bonus), tongThuNhap,
-      bhxhNld, bhytNld, bhtnNld, baoHiemNld,
-      bhxhCty, bhytCty, bhtnCty, baoHiemCty,
-      thueTncn,
+      luongCong, phuCapChiuThue, phuCapKhongThue,
+      allowances: inp.allowances,
+      tienTangCa, tangCaMienThue, choViec, trucDem, thuong, tongThuNhap,
+      insured, bhxhNld, bhytNld, bhtnNld, baoHiemNld,
+      bhxhCty, bhytCty, bhtnCty, congDoanCty, baoHiemCty,
+      tongChiPhiCongTy: tongThuNhap + baoHiemCty + congDoanCty,
+      thuNhapChiuThue, thuNhapTinhThue, thueTncn,
       tamUngNoDauKy: inp.advanceDebtIn, tamUngKyNay: inp.advancesTotal - inp.advanceDebtIn,
-      tamUngApDung, thuongTetTrongThang: R(inp.tetBonusInMonth), khauTruKhac: R(inp.otherDeductions),
-      thucLanh, tamUngNoCuoiKy,
+      tamUngApDung, thuongTetTrongThang: R(inp.tetBonusInMonth),
+      khauTruKhac: R(inp.otherDeductions), thucLanh, tamUngNoCuoiKy,
     },
   };
 }
 
-// ---------- Tang dich vu: doc tham so, gom dau vao, kiem tra, tinh, chot ky ----------
-
-const REQUIRED_PARAMS: [string, string][] = [
-  ["standard_workdays", "Ngày công chuẩn"],
-  ["ot_weekday_rate", "Hệ số tăng ca ngày thường"],
-  ["ot_sunday_rate", "Hệ số tăng ca chủ nhật"],
-  ["ot_holiday_rate", "Hệ số tăng ca ngày lễ"],
-  ["waiting_work_rate", "Tỉ lệ chờ việc"],
-  ["night_duty_rate", "Hệ số trực đêm"],
-  ["bhxh_employee", "BHXH phần người lao động"], ["bhyt_employee", "BHYT phần người lao động"],
-  ["bhtn_employee", "BHTN phần người lao động"],
-  ["bhxh_company", "BHXH phần công ty"], ["bhyt_company", "BHYT phần công ty"],
-  ["bhtn_company", "BHTN phần công ty"],
-  ["bhxh_bhyt_cap_multiplier", "Trần BHXH/BHYT"], ["bhtn_cap_multiplier", "Trần BHTN"],
-  ["base_salary", "Lương cơ sở"], ["regional_min_wage", "Lương tối thiểu vùng"],
-  ["pit_personal_deduction", "Giảm trừ bản thân"], ["pit_dependent_deduction", "Giảm trừ người phụ thuộc"],
-  ["pit_brackets", "Biểu thuế lũy tiến"], ["meal_tax_free_cap", "Hạn mức ăn ca không thuế"],
-];
-
-export async function loadParams(db: DB, month: string): Promise<{ params: PayrollParams | null; missing: string[] }> {
-  const rows = await getParamsAt(db, month);
-  const map = new Map(rows.map((r) => [r.paramKey, r]));
-  const missing: string[] = [];
-  for (const [key, label] of REQUIRED_PARAMS) if (!map.has(key)) missing.push(`${label} (${key})`);
-  if (missing.length > 0) return { params: null, missing };
-  const num = (k: string) => map.get(k)!.valueNum ?? 0;
-  let brackets: PitBracket[] = [];
-  try { brackets = JSON.parse(map.get("pit_brackets")!.valueText ?? "[]") as PitBracket[]; }
-  catch { return { params: null, missing: ["Biểu thuế lũy tiến (pit_brackets) — dữ liệu JSON hỏng"] }; }
-  return {
-    missing: [],
-    params: {
-      standardWorkdays: num("standard_workdays"),
-      otWeekdayRate: num("ot_weekday_rate"), otSundayRate: num("ot_sunday_rate"), otHolidayRate: num("ot_holiday_rate"),
-      waitingRate: num("waiting_work_rate"), nightRate: num("night_duty_rate"),
-      bhxhEmp: num("bhxh_employee"), bhytEmp: num("bhyt_employee"), bhtnEmp: num("bhtn_employee"),
-      bhxhComp: num("bhxh_company"), bhytComp: num("bhyt_company"), bhtnComp: num("bhtn_company"),
-      capBhxhBhyt: num("bhxh_bhyt_cap_multiplier") * num("base_salary"),
-      capBhtn: num("bhtn_cap_multiplier") * num("regional_min_wage"),
-      personalDeduction: num("pit_personal_deduction"), dependentDeduction: num("pit_dependent_deduction"),
-      brackets, mealCap: num("meal_tax_free_cap"),
-    },
-  };
-}
+// ---------- Tang dich vu: gom dau vao, kiem tra, tinh, chot ky ----------
 
 function monthBounds(month: string): { start: string; end: string } {
   return { start: `${month}-01`, end: `${month}-31` };
@@ -266,8 +194,8 @@ export async function gatherInputs(db: DB, month: string): Promise<Gathered[]> {
   const emps = await activeEmployeesInMonth(db, month);
   const year = Number(month.slice(0, 4));
   const holidaySet = await holidaySetOfYear(db, year);
+  const settings = await getCalcSettings(db);
   const entries = await db.select().from(attendanceEntries).where(eq(attendanceEntries.month, month));
-  const deps = await db.select().from(dependents);
   const periodEntries = await db.select().from(payrollEntries).where(eq(payrollEntries.month, month));
   const out: Gathered[] = [];
   for (const emp of emps) {
@@ -275,22 +203,20 @@ export async function gatherInputs(db: DB, month: string): Promise<Gathered[]> {
     const empEntries = entries.filter((e) => e.employeeId === emp.id);
     const alloc = await computeLeaveAllocation(db, emp, year);
     const summary = summarizeEntries(emp, month, empEntries, holidaySet,
-      alloc.byMonth[month] ?? { zeroDays: 0, paidLeaveDays: 0, unpaidDays: 0 });
-    // Phan thieu cua ngay nua cong (chi ngay thuong) + ngay le khong di lam (cho cong nhat)
+      alloc.byMonth[month] ?? { zeroDays: 0, paidLeaveDays: 0, unpaidDays: 0 },
+      settings.weeklyRestDay);
+    // L: ngay le roi vao ngay lam viec (khong phai ngay nghi tuan) ma khong di lam
     const byDay = new Map(empEntries.map((e) => [e.day, e]));
-    let halfShortfall = 0;
-    let paidHolidaysNotWorked = 0;
+    let L = 0;
     const [yy, mm] = month.split("-").map(Number);
     const daysInMonth = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
     for (let d = 1; d <= daysInMonth; d++) {
       const day = `${month}-${String(d).padStart(2, "0")}`;
       if (day < emp.startDate || (emp.endDate && day > emp.endDate)) continue;
-      const kind = dayKind(day, holidaySet);
+      if (dayKind(day, holidaySet, settings.weeklyRestDay) !== "le") continue;
+      if (new Date(`${day}T00:00:00Z`).getUTCDay() === settings.weeklyRestDay) continue;
       const e = byDay.get(day);
-      if (kind === "thuong" && e?.workValue === 0.5) halfShortfall += 0.5;
-      if (kind === "le" && new Date(`${day}T00:00:00Z`).getUTCDay() !== 0) {
-        if (!e || e.workValue === null || e.workValue === undefined || e.workValue === 0) paidHolidaysNotWorked += 1;
-      }
+      if (!e || e.workValue === null || e.workValue === undefined || e.workValue === 0) L += 1;
     }
     const resolved = await resolveAllowances(db, emp.id, month);
     const sum = (kind: string) => periodEntries
@@ -313,21 +239,27 @@ export async function gatherInputs(db: DB, month: string): Promise<Gathered[]> {
       inputs: {
         payType: emp.payType as SlipInputs["payType"], laborType: emp.laborType,
         monthlySalary: money.monthly_salary, dailyRate: money.daily_rate, insuranceBase: money.insurance_base,
-        dependentsCount: deps.filter((d) => d.employeeId === emp.id).length,
-        W: summary.totalWork - summary.sundayWork - summary.holidayWork,
-        S: summary.sundayWork, H: summary.holidayWork,
-        P: summary.paidLeaveDays, U: summary.unpaidDays,
-        halfShortfall, paidHolidaysNotWorked,
-        otNormal: summary.otNormal, otSunday: summary.otSunday, otHoliday: summary.otHoliday,
+        dependentsCount: emp.dependentsCount,
+        lv: summary.totalWork, P: summary.paidLeaveDays, kl: summary.unpaidDays, L,
+        otHours: summary.otNormal + summary.otSunday + summary.otHoliday,
         waitingDays: summary.waitingDays, nightHours: summary.nightHours,
         allowances: resolved
           .filter((a) => a.assigned && a.monthlyAmount !== null)
           .map((a) => ({
             code: a.code, name: a.name, monthlyAmount: a.monthlyAmount!,
-            taxable: a.taxable, mealCapApplies: a.mealCapApplies, inInsuranceBase: a.inInsuranceBase,
+            // SPEC Muc 3.2: An trua = khong chiu thue; 3 khoan con lai = chiu thue
+            group: (a.code === "an_trua" ? "khong_thue" : "chiu_thue") as AllowanceGroup,
           })),
         bonus: sum("thuong"), otherDeductions: sum("khau_tru_khac"),
         advancesTotal: sum("tam_ung") + advanceDebtIn, advanceDebtIn, tetBonusInMonth,
+        standardWorkdays: settings.standardWorkdays,
+        hoursPerDay: settings.hoursPerDay,
+        otCoefficient: settings.otCoefficient,
+        bhxhEmp: settings.bhxhEmp, bhytEmp: settings.bhytEmp, bhtnEmp: settings.bhtnEmp,
+        bhxhComp: settings.bhxhComp, bhytComp: settings.bhytComp, bhtnComp: settings.bhtnComp,
+        unionRate: settings.unionRate,
+        personalDeduction: settings.personalDeduction,
+        dependentDeduction: settings.dependentDeduction,
       },
     });
   }
@@ -337,14 +269,9 @@ export async function gatherInputs(db: DB, month: string): Promise<Gathered[]> {
 /** Buoc 1 cua quy trinh ky luong: ra soat dau vao. Con loi thi chua cho tinh. */
 export async function checkPayrollInputs(db: DB, month: string): Promise<{ errors: string[] }> {
   const errors: string[] = [];
-  const { missing } = await loadParams(db, month);
-  for (const m of missing) errors.push(`Tham số chế độ chưa có hiệu lực cho tháng ${month}: ${m}`);
   const gathered = await gatherInputs(db, month);
   for (const g of gathered) {
     if (g.unmarked > 0) errors.push(`${g.emp.code} · ${g.emp.fullName}: còn ${g.unmarked} ô ngày thường chưa chấm`);
-    if (g.emp.laborType !== "thoi_vu" && g.inputs.insuranceBase === null) {
-      errors.push(`${g.emp.code} · ${g.emp.fullName}: nhân viên chính thức/văn phòng thiếu căn cứ đóng bảo hiểm`);
-    }
     if (g.emp.payType === "cong_nhat" && g.inputs.dailyRate === null) {
       errors.push(`${g.emp.code} · ${g.emp.fullName}: thiếu đơn giá ngày công`);
     }
@@ -373,12 +300,12 @@ export async function computePayroll(db: DB, month: string): Promise<{ slips: Sl
   if (errors.length > 0) {
     throw new ApiError(422, "PAYROLL_INPUT_ERRORS", "Đầu vào kỳ lương chưa đạt — xem danh sách lỗi", undefined, errors);
   }
-  const { params } = await loadParams(db, month);
+  const settings = await getCalcSettings(db);
   const gathered = await gatherInputs(db, month);
   return {
     fromClosed: false,
     slips: gathered.map((g) => calcSlip(
-      { employeeId: g.emp.id, code: g.emp.code, fullName: g.emp.fullName }, g.inputs, params!,
+      { employeeId: g.emp.id, code: g.emp.code, fullName: g.emp.fullName }, g.inputs, settings,
     )),
   };
 }

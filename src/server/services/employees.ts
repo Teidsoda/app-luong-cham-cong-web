@@ -2,12 +2,12 @@ import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
 import { assertWritable } from "@/server/write-gate";
 import type { DB } from "@/lib/db";
 import {
-  employees, employeeMoneyHistory, employeeCodeCounter, dependents,
+  employees, employeeMoneyHistory, employeeCodeCounter,
 } from "@/lib/db/schema";
 import { ApiError } from "@/lib/errors";
 import { writeAudit, type Actor } from "@/lib/audit";
 import { formatEmployeeCode } from "@/lib/employee-code";
-import { maskCccd, currentMonth } from "@/lib/labels";
+import { currentMonth } from "@/lib/labels";
 
 type MoneyField = "monthly_salary" | "daily_rate" | "insurance_base";
 type EmployeeRow = typeof employees.$inferSelect;
@@ -28,23 +28,17 @@ export async function getMoneyAt(db: DB, employeeId: string, month: string) {
   return result;
 }
 
-export async function dependentCount(db: DB, employeeId: string): Promise<number> {
-  const rows = await db.select({ id: dependents.id }).from(dependents)
-    .where(eq(dependents.employeeId, employeeId));
-  return rows.length;
-}
-
 export async function toEmployeeView(db: DB, e: EmployeeRow, month: string) {
   const money = await getMoneyAt(db, e.id, month);
   return {
     id: e.id, code: e.code, fullName: e.fullName, laborType: e.laborType,
     position: e.position, payType: e.payType, birthDate: e.birthDate,
     phone: e.phone, address: e.address, bankName: e.bankName, bankAccount: e.bankAccount,
-    cccdMasked: maskCccd(e.cccd), hasCccd: !!e.cccd,
+    taxCode: e.taxCode,
     startDate: e.startDate, endDate: e.endDate, status: e.status, notes: e.notes,
     monthlySalary: money.monthly_salary, dailyRate: money.daily_rate,
     insuranceBase: money.insurance_base, moneyMonth: month,
-    dependentCount: await dependentCount(db, e.id),
+    dependentCount: e.dependentsCount,
     createdAt: e.createdAt, updatedAt: e.updatedAt,
   };
 }
@@ -80,7 +74,8 @@ export async function createEmployee(db: DB, actor: Actor, input: {
   position: "giam_doc" | "truong_phong" | "ky_su" | "doi_truong" | "cong_nhan";
   payType: "luong_thang" | "cong_nhat";
   birthDate?: string | null; phone?: string | null; address?: string | null;
-  bankName?: string | null; bankAccount?: string | null; cccd?: string | null;
+  bankName?: string | null; bankAccount?: string | null;
+  taxCode?: string | null; dependentsCount?: number;
   startDate: string; notes?: string | null;
   monthlySalary?: number | null; dailyRate?: number | null; insuranceBase?: number | null;
   moneyEffectiveMonth: string; confirmWarnings?: boolean;
@@ -114,7 +109,8 @@ export async function createEmployee(db: DB, actor: Actor, input: {
     code, fullName: input.fullName, laborType: input.laborType, position: input.position,
     payType: input.payType, birthDate: input.birthDate ?? null, phone: input.phone ?? null,
     address: input.address ?? null, bankName: input.bankName ?? null,
-    bankAccount: input.bankAccount ?? null, cccd: input.cccd ?? null,
+    bankAccount: input.bankAccount ?? null, taxCode: input.taxCode ?? null,
+    dependentsCount: input.dependentsCount ?? 0,
     startDate: input.startDate, notes: input.notes ?? null,
   }).returning();
   const moneyRows: (typeof employeeMoneyHistory.$inferInsert)[] = [];
@@ -124,13 +120,13 @@ export async function createEmployee(db: DB, actor: Actor, input: {
   if (moneyRows.length > 0) await db.insert(employeeMoneyHistory).values(moneyRows);
   await writeAudit(db, actor, "EMPLOYEE_CREATE", "employee", row.id, `${row.code} · ${row.fullName}`, {
     laborType: row.laborType, position: row.position, payType: row.payType,
-    cccd: row.cccd ? "đã lưu (che)" : null, warnings,
+    dependentsCount: row.dependentsCount, warnings,
   });
   return toEmployeeView(db, row, currentMonth());
 }
 
 const EDITABLE = ["fullName", "laborType", "position", "payType", "birthDate", "phone",
-  "address", "bankName", "bankAccount", "cccd", "startDate", "notes"] as const;
+  "address", "bankName", "bankAccount", "taxCode", "startDate", "notes"] as const;
 
 export async function updateEmployee(db: DB, actor: Actor, id: string, input: Record<string, unknown> & { confirmWarnings?: boolean }) {
   assertWritable(actor);
@@ -145,7 +141,7 @@ export async function updateEmployee(db: DB, actor: Actor, id: string, input: Re
       const to = input[f] as string | null;
       if (from !== to) {
         (patch as Record<string, unknown>)[f] = to;
-        changes[f] = f === "cccd" ? { from: from ? "(đã lưu, che)" : null, to: to ? "(đã lưu, che)" : null } : { from, to };
+        changes[f] = { from, to };
       }
     }
   }
@@ -160,6 +156,14 @@ export async function updateEmployee(db: DB, actor: Actor, id: string, input: Re
       });
       changes.insuranceBase = { from: money.insurance_base, to: null, reason: "Chuyển sang thợ thời vụ" };
     }
+  }
+  if (input.dependentsCount !== undefined && input.dependentsCount !== e.dependentsCount) {
+    const dc = input.dependentsCount as number;
+    if (!Number.isInteger(dc) || dc < 0 || dc > 30) {
+      throw new ApiError(422, "INVALID_DEPENDENTS", "Số người phụ thuộc phải là số nguyên 0–30", "dependentsCount");
+    }
+    patch.dependentsCount = dc;
+    changes.dependentsCount = { from: e.dependentsCount, to: dc };
   }
   if (Object.keys(changes).length === 0) return toEmployeeView(db, e, currentMonth());
   const [row] = await db.update(employees).set(patch).where(eq(employees.id, id)).returning();
@@ -220,65 +224,6 @@ export async function changeStatus(db: DB, actor: Actor, id: string, input: {
     from: e.status, to: input.status, endDate: row.endDate,
   });
   return toEmployeeView(db, row, currentMonth());
-}
-
-/** Xem CCCD day du: bat buoc ghi nhat ky (yeu cau cung). */
-export async function revealCccd(db: DB, actor: Actor, id: string) {
-  const [e] = await db.select().from(employees)
-    .where(and(eq(employees.id, id), isNull(employees.deletedAt))).limit(1);
-  if (!e) throw new ApiError(404, "NOT_FOUND", "Không thấy hồ sơ nhân viên");
-  await writeAudit(db, actor, "EMPLOYEE_VIEW_CCCD", "employee", e.id, `${e.code} · ${e.fullName}`, {
-    note: "Xem số CCCD đầy đủ",
-  });
-  return { cccd: e.cccd };
-}
-
-export async function listDependents(db: DB, employeeId: string) {
-  return db.select().from(dependents).where(eq(dependents.employeeId, employeeId))
-    .orderBy(asc(dependents.createdAt));
-}
-
-export async function addDependent(db: DB, actor: Actor, employeeId: string, input: {
-  fullName: string; relation: string; birthYear?: number | null; notes?: string | null;
-}) {
-  assertWritable(actor);
-  const [e] = await db.select().from(employees)
-    .where(and(eq(employees.id, employeeId), isNull(employees.deletedAt))).limit(1);
-  if (!e) throw new ApiError(404, "NOT_FOUND", "Không thấy hồ sơ nhân viên");
-  const [row] = await db.insert(dependents).values({ employeeId, ...input }).returning();
-  await writeAudit(db, actor, "DEPENDENT_ADD", "employee", e.id, `${e.code} · ${e.fullName}`, {
-    dependent: input.fullName, relation: input.relation,
-  });
-  return row;
-}
-
-export async function updateDependent(db: DB, actor: Actor, employeeId: string, depId: string, input: {
-  fullName: string; relation: string; birthYear?: number | null; notes?: string | null;
-}) {
-  assertWritable(actor);
-  const [dep] = await db.select().from(dependents).where(and(
-    eq(dependents.id, depId), eq(dependents.employeeId, employeeId),
-  )).limit(1);
-  if (!dep) throw new ApiError(404, "NOT_FOUND", "Không thấy người phụ thuộc");
-  const [row] = await db.update(dependents).set({ ...input, updatedAt: new Date().toISOString() })
-    .where(eq(dependents.id, depId)).returning();
-  await writeAudit(db, actor, "DEPENDENT_UPDATE", "employee", employeeId, null, {
-    dependentId: depId, from: dep.fullName, to: input.fullName,
-  });
-  return row;
-}
-
-export async function removeDependent(db: DB, actor: Actor, employeeId: string, depId: string) {
-  assertWritable(actor);
-  const [dep] = await db.select().from(dependents).where(and(
-    eq(dependents.id, depId), eq(dependents.employeeId, employeeId),
-  )).limit(1);
-  if (!dep) throw new ApiError(404, "NOT_FOUND", "Không thấy người phụ thuộc");
-  await db.delete(dependents).where(eq(dependents.id, depId));
-  await writeAudit(db, actor, "DEPENDENT_REMOVE", "employee", employeeId, null, {
-    dependentId: depId, dependent: dep.fullName,
-  });
-  return { ok: true };
 }
 
 export async function getEmployeeOrThrow(db: DB, id: string) {

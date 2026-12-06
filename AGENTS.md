@@ -6,19 +6,22 @@
 - App nội bộ tính lương & chấm công cho 1 đơn vị dưới 10 nhân viên.
 - Chỉ 2 người dùng: Quản trị và Kế toán. Nhân viên KHÔNG đăng nhập,
   chỉ nhận phiếu lương qua file xuất (PDF/ảnh) — việc của lát sau.
-- Cấu trúc: Dashboard + 5 tab (Chấm công · Tính lương · Chế độ · Phụ cấp ·
-  Bảng lương) + mục Nhân viên riêng ngoài 5 tab. Mỗi lát làm đúng phạm vi
-  brief của lát đó, không làm trước lát sau.
+- Cấu trúc: Dashboard + 5 tab (Chấm công · Tính lương · Cài đặt · Phụ cấp ·
+  Bảng lương) + mục Nhân viên riêng ngoài 5 tab. (Tab «Chế độ» đã đổi thành
+  màn Cài đặt giá trị hiện hành — xem mục Thay đổi số 3.) Mỗi lát làm đúng
+  phạm vi brief của lát đó, không làm trước lát sau.
 
 ## Nguồn sự thật (đọc trước khi code, theo thứ tự)
 1. PROGRESS.md — dự án đang ở đâu (đọc ĐẦU mỗi phiên, H-01).
 2. DECISIONS.md — quyết định đã chốt, không tự đảo ngược (H-02).
 3. SPEC hiệu lực: ~/workspace/app-luong-cham-cong/SPEC-GD1.md
-   (thư mục cha của code/, ngoài repo) — việc phải làm.
+   (thư mục cha của code/, ngoài repo) — việc phải làm. Phạm vi đã đổi theo
+   Quyết định thay đổi số 3 thì SPEC-KHUNG-TINH-MOI.md + THAY-DOI-SO-3.md
+   (cùng thư mục) là nguồn sự thật thay thế — xem QĐ-10 trong DECISIONS.md.
 4. File chi tiết đã khóa trong ~/workspace/app-luong-cham-cong/:
    CHI-TIET-MUC-NHAN-VIEN.md, CHI-TIET-TAB-CHE-DO.md, và file của lát
-   đang làm. MÂU THUẪN SPEC ↔ file chi tiết: file chi tiết THẮNG,
-   và phải báo Kiến trúc sư — không tự quyết.
+   đang làm (trừ phần đã bị Thay đổi số 3 thay thế). MÂU THUẪN SPEC ↔ file
+   chi tiết: file chi tiết THẮNG, và phải báo Kiến trúc sư — không tự quyết.
 5. docs/lessons.md — lỗi cũ không được lặp lại.
 6. Điều lệ dự án: ~/workspace/app-luong-cham-cong/DIEU-PHOI-DU-AN.md.
    Kiến trúc sư trưởng là đầu mối duy nhất phân xử SPEC/kiến trúc.
@@ -65,15 +68,15 @@
   khi lưu (không chặn cứng ở Nhân viên), chặn ở kiểm tra đầu vào Tính lương.
 - Chức vụ là danh sách cố định 5: Giám đốc · Trưởng phòng · Kỹ sư ·
   Đội trưởng · Công nhân. Không nhập tự do.
-- Người phụ thuộc lưu DANH SÁCH từng người (họ tên · quan hệ · năm sinh ·
-  ghi chú); hồ sơ chỉ hiển thị số lượng, ấn vào mới xem chi tiết.
-- CCCD + số tài khoản ngân hàng: có lưu; CCCD hiển thị dạng CHE, xem đầy
-  đủ phải bấm riêng và MỌI lần xem đầy đủ / sửa hồ sơ đều ghi nhật ký.
+- Người phụ thuộc chỉ giữ CON SỐ tổng (Thay đổi số 3 — bỏ danh sách từng
+  người). KHÔNG còn CCCD trong hồ sơ (đã bỏ hẳn, migration 0005); hồ sơ có
+  mã số thuế cá nhân. Mọi lần sửa hồ sơ đều ghi nhật ký.
 - Phân quyền deny-by-default, kiểm ở server cho từng object: vai Kế toán
   KHÔNG vào được quản trị người dùng/tài khoản; chỉ Quản trị quản lý tài khoản.
-- Tab Chế độ là kho tham số DUY NHẤT: mọi tỉ lệ/hệ số/hạn mức có giá trị ·
-  hiệu lực từ tháng · căn cứ văn bản. Đổi = thêm dòng hiệu lực mới, không
-  sửa đè. Tính lương không chứa số cứng (luật cho mọi lát).
+- Màn Cài đặt là kho tham số DUY NHẤT (Thay đổi số 3): mọi tỉ lệ/hệ số/hạn
+  mức là GIÁ TRỊ HIỆN HÀNH duy nhất trong app_settings (tiền tố calc., qua
+  services/calc-settings.ts); sửa là áp dụng ngay cho kỳ chưa chốt. Tính
+  lương không chứa số cứng (luật cho mọi lát).
 - Lịch lễ theo NĂM, sửa được; mặc định 11 ngày theo Điều 112 BLLĐ 2019.
 - Nhật ký hệ thống ghi: ai · làm gì · với dữ liệu của ai · lúc nào ·
   giá trị cũ → mới (với thao tác sửa). Nhật ký là yêu cầu cứng từ GĐ1.
@@ -158,3 +161,17 @@
   của bản web là sao lưu tự động hằng ngày ở tầng vận hành máy chủ (Lát W3 dựng).
 - SPEC hiệu lực cho nền tảng: ~/workspace/app-luong-cham-cong/SPEC-WEB.md; luật nghiệp vụ vẫn theo
   SPEC-GD1 + các file chi tiết đã khóa như cũ.
+
+## Thay đổi số 3 (Quyết định thay đổi số 3, SPEC-KHUNG-TINH-MOI hiệu lực 05/12/2026)
+- Khung tính MỚI thay khung GĐ1: một mô hình ngày công duy nhất — đơn giá ngày × hl
+  (hl = lv + P + L); phụ cấp cộng thẳng theo tháng (Ăn trưa = không chịu thuế, 3 khoản
+  còn lại chịu thuế); tăng ca MỘT hệ số ở Cài đặt, phần (hệ số − 1) miễn thuế; chờ việc
+  50% theo ngày, trực đêm ×1,5 (hằng số định nghĩa trong engine); nghỉ không lương
+  ≥ 14 ngày/tháng hoặc căn cứ BH = 0 → không đóng BH cả hai phía; trần BH = 20 × mức
+  gốc ở Cài đặt; tổng chi phí công ty = tổng thu nhập + BH công ty + công đoàn.
+- Giữ nguyên 3 cơ chế DNME: ngày 0 ăn hạn phép 12 ngày theo thứ tự thời gian (ngày 0
+  rơi vào ngày lễ/ngày nghỉ tuần KHÔNG ăn phép) · tạm ứng vượt thành nợ kỳ sau, thực
+  lãnh tối thiểu 0 · thưởng Tết đợt riêng, thuế cộng vào tháng trả.
+- Đáp án nghiệm thu = 3 ca A/B/C ở Mục 7 SPEC-KHUNG-TINH-MOI (đúng từng đồng); bộ ca
+  số khóa khung cũ + tổng kỳ 11/2026 50.936.538đ là hồ sơ lịch sử, hết vai trò đáp án.
+- Hồ sơ nhân viên gọn (QĐ-10): bỏ CCCD + danh sách phụ thuộc → con số; thêm mã số thuế.

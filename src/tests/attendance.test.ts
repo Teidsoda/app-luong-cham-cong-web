@@ -72,7 +72,10 @@ describe("Cham cong — tong hop va xep loai (Lat 2)", () => {
 
 describe("Quy luat ngay 0 — an han muc phep theo thu tu thoi gian, cong don nam", () => {
   it("vuot han muc: phan trong han muc co luong, phan du khong luong, tru tiep sang thang sau", async () => {
-    const e = await mkEmp("Phạm Văn Phép", "2026-01-05"); // han muc 12 ngay
+    // Nguoi vao 05/01/2026: han muc nam 12 ngay NHUNG cong don theo thang
+    // (Delta DK-1-D1): toi thang 10 cong don = 10 -> 10 ngay 0 thang 10 an phep het;
+    // toi thang 11 cong don = 11 -> chi them 1 ngay phep, 4 ngay con la khong luong.
+    const e = await mkEmp("Phạm Văn Phép", "2026-01-05"); // han muc 12 ngay, cong don 1/thang
     const octZeros = ["2026-10-01", "2026-10-02", "2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09", "2026-10-12", "2026-10-13", "2026-10-14"];
     for (const d of octZeros) await setAttendanceCell(db, admin, { employeeId: e.id, day: d, field: "work", value: 0 });
     const novZeros = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"];
@@ -83,8 +86,8 @@ describe("Quy luat ngay 0 — an han muc phep theo thu tu thoi gian, cong don na
     expect(oct.unpaidDays).toBe(0);
     const nov = await summaryOf(e.id, "2026-11");
     expect(nov.zeroDays).toBe(5);
-    expect(nov.paidLeaveDays).toBe(2); // con 2 ngay han muc
-    expect(nov.unpaidDays).toBe(3);
+    expect(nov.paidLeaveDays).toBe(1); // cong don toi thang 11 = 11, da dung 10
+    expect(nov.unpaidDays).toBe(4);
   });
 
   it("vao lam giua nam: han muc tinh ti le theo so thang lam viec", async () => {
